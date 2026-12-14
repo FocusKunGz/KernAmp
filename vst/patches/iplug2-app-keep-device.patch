@@ -1,0 +1,61 @@
+diff --git a/IPlug/APP/IPlugAPP_host.cpp b/IPlug/APP/IPlugAPP_host.cpp
+index c63b2de..254430c 100644
+--- a/IPlug/APP/IPlugAPP_host.cpp
++++ b/IPlug/APP/IPlugAPP_host.cpp
+@@ -109,6 +109,8 @@ bool IPlugAPPHost::InitState()
+       
+       mState.mAudioDriverType = GetPrivateProfileInt("audio", "driver", 0, mINIPath.Get());
+ 
++      GetPrivateProfileString("audio", "outdev", "", buf, STRBUFSZ, mINIPath.Get());
++      mSavedDevices = buf[0] != 0;   // KernAmp patch: a device was chosen on an earlier run
+       GetPrivateProfileString("audio", "indev", "Built-in Input", buf, STRBUFSZ, mINIPath.Get()); mState.mAudioInDev.Set(buf);
+       GetPrivateProfileString("audio", "outdev", "Built-in Output", buf, STRBUFSZ, mINIPath.Get()); mState.mAudioOutDev.Set(buf);
+ 
+@@ -429,9 +431,12 @@ bool IPlugAPPHost::TryToChangeAudio()
+   bool failedToFindDevice = false;
+   bool resetToDefault = false;
+ 
++  // KernAmp patch: a saved device that is missing is not swapped for the system default (that sent the sound to the
++  // built-in speakers, or fed the built-in microphone into them, and the saved choice was overwritten). Audio stays off
++  // until the device is back or another one is chosen in Preferences.
+   if (!inputID)
+   {
+-    if (mDefaultInputDev)
++    if (mDefaultInputDev && !mSavedDevices)
+     {
+       resetToDefault = true;
+       inputID = mDefaultInputDev;
+@@ -445,7 +450,7 @@ bool IPlugAPPHost::TryToChangeAudio()
+ 
+   if (!outputID)
+   {
+-    if (mDefaultOutputDev)
++    if (mDefaultOutputDev && !mSavedDevices)
+     {
+       resetToDefault = true;
+       outputID = mDefaultOutputDev;
+@@ -464,7 +469,8 @@ bool IPlugAPPHost::TryToChangeAudio()
+   }
+ 
+   if (failedToFindDevice)
+-    MessageBox(gHWND, "Please check the audio settings", "Error", MB_OK);
++    MessageBox(gHWND, mSavedDevices ? "The audio device saved in the settings was not found (is the interface connected?).\n\nAudio stays off so the sound does not come out of another device. Connect it and restart, or choose a device in Preferences."
++                                    : "Please check the audio settings", "Error", MB_OK);
+ 
+   if (inputID && outputID)
+   {
+diff --git a/IPlug/APP/IPlugAPP_host.h b/IPlug/APP/IPlugAPP_host.h
+index b4fc56e..6b48afc 100644
+--- a/IPlug/APP/IPlugAPP_host.h
++++ b/IPlug/APP/IPlugAPP_host.h
+@@ -262,6 +262,10 @@ private:
+   std::optional<uint32_t> mDefaultOutputDev;
+     
+   WDL_String mINIPath;
++  // KernAmp patch (vst/patches/iplug2-app-keep-device.patch): settings.ini already held audio device names when this run
++  // started. A device named there that is not found now (interface not plugged in yet) is NOT replaced by the system default,
++  // and the file is not overwritten with the default's name.
++  bool mSavedDevices = false;
+   WDL_String mScreenshotPath;
+ 
+   std::vector<uint32_t> mAudioInputDevIDs;

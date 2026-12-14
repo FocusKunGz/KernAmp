@@ -1,0 +1,126 @@
+diff --git a/IPlug/IPlugAPIBase.h b/IPlug/IPlugAPIBase.h
+index 5f43a7bc1..a2e60623f 100644
+--- a/IPlug/IPlugAPIBase.h
++++ b/IPlug/IPlugAPIBase.h
+@@ -109,6 +109,10 @@ public:
+ 
+   /** Override this method to get an "idle"" call on the main thread */
+   virtual void OnIdle() {}
++
++  /** KernAmp patch: the host picked program `idx` (VST3: the "Program" parameter, which is how REAPER delivers MIDI program
++   * changes). Return true if the plug-in took it; false = the normal RestorePreset(idx). */
++  virtual bool OnHostProgramChange(int idx) { return false; }
+     
+ #pragma mark - Methods you can call - some of which have custom implementations in the API classes, some implemented in IPlugAPIBase.cpp
+   /** SetParameterValue is called from the UI in the middle of a parameter change gesture (possibly via delegate) in order to update a parameter's value.
+diff --git a/IPlug/VST3/IPlugVST3.cpp b/IPlug/VST3/IPlugVST3.cpp
+index 0c354a983..949ccda16 100644
+--- a/IPlug/VST3/IPlugVST3.cpp
++++ b/IPlug/VST3/IPlugVST3.cpp
+@@ -173,9 +173,13 @@ tresult PLUGIN_API IPlugVST3::setComponentState(IBStream* pState)
+ 
+ tresult PLUGIN_API IPlugVST3::getMidiControllerAssignment(int32 busIndex, int16 midiChannel, CtrlNumber midiCCNumber, ParamID& tag)
+ {
+-  if (busIndex == 0 && midiChannel < VST3_NUM_CC_CHANS)
++  if (busIndex == 0 && midiChannel < 16)   // KernAmp patch: every channel (omni); those past VST3_NUM_CC_CHANS share channel 1's parameters
+   {
+-    tag = kMIDICCParamStartIdx + (midiChannel * kCountCtrlNumber) + midiCCNumber;
++    // one more parameter per channel than kCountCtrlNumber: Program Change (see IPlugVST3_ControllerBase.h)
++    const int ctrl = midiCCNumber == Steinberg::Vst::kCtrlProgramChange ? (int) kCountCtrlNumber : (int) midiCCNumber;
++    if (ctrl > (int) kCountCtrlNumber)
++      return kResultFalse;
++    tag = kMIDICCParamStartIdx + ((midiChannel < VST3_NUM_CC_CHANS ? midiChannel : 0) * (kCountCtrlNumber + 1)) + ctrl;
+     return kResultTrue;
+   }
+ 
+diff --git a/IPlug/VST3/IPlugVST3_Controller.cpp b/IPlug/VST3/IPlugVST3_Controller.cpp
+index 414721994..542335693 100644
+--- a/IPlug/VST3/IPlugVST3_Controller.cpp
++++ b/IPlug/VST3/IPlugVST3_Controller.cpp
+@@ -100,9 +100,13 @@ tresult PLUGIN_API IPlugVST3Controller::setParamNormalized(ParamID tag, ParamVal
+ 
+ tresult PLUGIN_API IPlugVST3Controller::getMidiControllerAssignment(int32 busIndex, int16 midiChannel, CtrlNumber midiCCNumber, ParamID& tag)
+ {
+-  if (busIndex == 0 && midiChannel < VST3_NUM_CC_CHANS)
++  if (busIndex == 0 && midiChannel < 16)   // KernAmp patch: every channel (omni); those past VST3_NUM_CC_CHANS share channel 1's parameters
+   {
+-    tag = kMIDICCParamStartIdx + (midiChannel * kCountCtrlNumber) + midiCCNumber;
++    // one more parameter per channel than kCountCtrlNumber: Program Change (see IPlugVST3_ControllerBase.h)
++    const int ctrl = midiCCNumber == Steinberg::Vst::kCtrlProgramChange ? (int) kCountCtrlNumber : (int) midiCCNumber;
++    if (ctrl > (int) kCountCtrlNumber)
++      return kResultFalse;
++    tag = kMIDICCParamStartIdx + ((midiChannel < VST3_NUM_CC_CHANS ? midiChannel : 0) * (kCountCtrlNumber + 1)) + ctrl;
+     return kResultTrue;
+   }
+ 
+diff --git a/IPlug/VST3/IPlugVST3_ControllerBase.h b/IPlug/VST3/IPlugVST3_ControllerBase.h
+index 18403b90d..dfbb33088 100644
+--- a/IPlug/VST3/IPlugVST3_ControllerBase.h
++++ b/IPlug/VST3/IPlugVST3_ControllerBase.h
+@@ -150,6 +150,9 @@ public:
+ 
+         mParameters.addParameter(STR16("Channel Aftertouch"), STR16(""), 0, 0, 0, paramIdx++, unitID);
+         mParameters.addParameter(STR16("Pitch Bend"), STR16(""), 0, 0.5, 0, paramIdx++, unitID);
++        // Program Change (KernAmp patch): IMidiMapping controller 130 (kCtrlProgramChange). Hosts such as REAPER deliver MIDI
++        // program changes to a VST3 only through this assignment, as program / 127. Stepped: 128 values.
++        mParameters.addParameter(STR16("Program Change"), STR16(""), 127, 0, 0, paramIdx++, unitID);
+       }
+     }
+ #endif
+@@ -208,7 +211,9 @@ public:
+       {
+         case kPresetParam:
+         {
+-          pPlug->RestorePreset(std::round((pPlug->NPresets() - 1) * value));
++          const int program = (int) std::round((pPlug->NPresets() - 1) * value);
++          if (!pPlug->OnHostProgramChange(program))
++            pPlug->RestorePreset(program);
+           break;
+         }
+         default:
+diff --git a/IPlug/VST3/IPlugVST3_ProcessorBase.cpp b/IPlug/VST3/IPlugVST3_ProcessorBase.cpp
+index b02539a87..a97ee4aae 100644
+--- a/IPlug/VST3/IPlugVST3_ProcessorBase.cpp
++++ b/IPlug/VST3/IPlugVST3_ProcessorBase.cpp
+@@ -101,6 +101,23 @@ void IPlugVST3ProcessorBase::ProcessMidiIn(IEventList* pEventList, IPlugQueue<IM
+             processorQueue.Push(msg);
+             break;
+           }
++          case Event::kLegacyMIDICCOutEvent:   // CC / aftertouch / pitch bend / program change sent as events (KernAmp patch)
++          {
++            const auto& cc = event.midiCCOut;
++            if (cc.controlNumber <= 127)
++              msg.MakeControlChangeMsg((IMidiMsg::EControlChangeMsg) cc.controlNumber, cc.value / 127., cc.channel, event.sampleOffset);
++            else if (cc.controlNumber == kAfterTouch)
++              msg.MakeChannelATMsg(cc.value, event.sampleOffset, cc.channel);
++            else if (cc.controlNumber == kPitchBend)
++              msg.MakePitchWheelMsg(((cc.value | (cc.value2 << 7)) - 8192) / 8192., cc.channel, event.sampleOffset);
++            else if (cc.controlNumber == ControllerNumbers::kCtrlProgramChange)
++              msg.MakeProgramChange(cc.value, cc.channel, event.sampleOffset);
++            else
++              break;
++            ProcessMidiMsg(msg);
++            processorQueue.Push(msg);
++            break;
++          }
+           case Event::kDataEvent:
+           {
+             ISysEx syx = ISysEx(event.sampleOffset, event.data.bytes, event.data.size);
+@@ -321,12 +338,14 @@ void IPlugVST3ProcessorBase::ProcessParameterChanges(ProcessData& data, IPlugQue
+               else if (idx >= kMIDICCParamStartIdx)
+               {
+                 int index = idx - kMIDICCParamStartIdx;
+-                int channel = index / kCountCtrlNumber;
+-                int ctrlr = index % kCountCtrlNumber;
++                int channel = index / (kCountCtrlNumber + 1);
++                int ctrlr = index % (kCountCtrlNumber + 1);
+ 
+                 IMidiMsg msg;
+ 
+-                if (ctrlr == kAfterTouch)
++                if (ctrlr == kCountCtrlNumber)   // Program Change (KernAmp patch)
++                  msg.MakeProgramChange((int) (value * 127. + 0.5), channel, offsetSamples);
++                else if (ctrlr == kAfterTouch)
+                   msg.MakeChannelATMsg((int) (value * 127.), offsetSamples, channel);
+                 else if (ctrlr == kPitchBend)
+                   msg.MakePitchWheelMsg((value * 2.)-1., channel, offsetSamples);

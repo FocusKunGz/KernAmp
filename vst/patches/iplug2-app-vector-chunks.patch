@@ -1,0 +1,89 @@
+diff --git a/IPlug/APP/IPlugAPP.cpp b/IPlug/APP/IPlugAPP.cpp
+index 92377b0..9d7962c 100644
+--- a/IPlug/APP/IPlugAPP.cpp
++++ b/IPlug/APP/IPlugAPP.cpp
+@@ -128,8 +128,11 @@ void IPlugAPP::AppProcess(double** inputs, double** outputs, int nFrames)
+ {
+   SetChannelConnections(ERoute::kInput, 0, MaxNChannels(ERoute::kInput), !IsInstrument()); //TODO: go elsewhere - enable inputs
+   SetChannelConnections(ERoute::kOutput, 0, MaxNChannels(ERoute::kOutput), true); //TODO: go elsewhere
+-  AttachBuffers(ERoute::kInput, 0, NChannelsConnected(ERoute::kInput), inputs, GetBlockSize());
+-  AttachBuffers(ERoute::kOutput, 0, NChannelsConnected(ERoute::kOutput), outputs, GetBlockSize());
++  // KernAmp patch (iplug2-app-vector-chunks.patch): nFrames, not GetBlockSize(). Stock iPlug2 ignored the nFrames it was
++  // given and always processed GetBlockSize() (APP_SIGNAL_VECTOR_SIZE = 64) frames, so any vector shorter than that read
++  // and wrote past the end of the device's buffer.
++  AttachBuffers(ERoute::kInput, 0, NChannelsConnected(ERoute::kInput), inputs, nFrames);
++  AttachBuffers(ERoute::kOutput, 0, NChannelsConnected(ERoute::kOutput), outputs, nFrames);
+   
+   if (mMidiMsgsFromCallback.ElementsAvailable())
+   {
+@@ -167,6 +170,6 @@ void IPlugAPP::AppProcess(double** inputs, double** outputs, int nFrames)
+   //Do not handle Sysex messages here - SendSysexMsgFromUI overridden
+ 
+   ENTER_PARAMS_MUTEX
+-  ProcessBuffers(0.0, GetBlockSize());
++  ProcessBuffers(0.0, nFrames);
+   LEAVE_PARAMS_MUTEX
+ }
+diff --git a/IPlug/APP/IPlugAPP_host.cpp b/IPlug/APP/IPlugAPP_host.cpp
+index 254430c..e519975 100644
+--- a/IPlug/APP/IPlugAPP_host.cpp
++++ b/IPlug/APP/IPlugAPP_host.cpp
+@@ -726,35 +726,38 @@ int IPlugAPPHost::AudioCallback(void* pOutputBuffer, void* pInputBuffer, uint32_
+     if (doFade && pInputBufferD)   // KernAmp patch: only the channels the device delivers
+       ApplyFades(pInputBufferD, _this->mDeviceInChans, nFrames, _this->mAudioEnding);
+     
+-    for (int i = 0; i < nFrames; i++)
++    // KernAmp patch (vst/patches/iplug2-app-vector-chunks.patch): the device buffer is cut into chunks of at most
++    // APP_SIGNAL_VECTOR_SIZE frames, every one inside this callback. Stock iPlug2 processed fixed APP_SIGNAL_VECTOR_SIZE
++    // frames starting wherever its counter reached 0 and let the count run on across callbacks, so for a buffer that is not
++    // a multiple of that size (32, 96, 192, ...) a vector read and wrote past the end of the device's per-channel buffer --
++    // into the next channel's samples (the buffers are non-interleaved) -- and the output came out torn: crackle that
++    // looked like jitter. 64, 128, 256, 512 only worked because they divide evenly. (A chunk shorter than 64 also needs
++    // IPlugAPP::AppProcess to honour its nFrames: it used to process GetBlockSize() frames whatever it was given.)
++    for (uint32_t i = 0; i < nFrames; i += APP_SIGNAL_VECTOR_SIZE)
+     {
+-      _this->mBufIndex %= APP_SIGNAL_VECTOR_SIZE;
++      const uint32_t chunk = std::min<uint32_t>(APP_SIGNAL_VECTOR_SIZE, nFrames - i);
+ 
+-      if (_this->mBufIndex == 0)
++      for (int c = 0; c < nins; c++)   // KernAmp patch: inputs the device does not have are silent
+       {
+-        for (int c = 0; c < nins; c++)   // KernAmp patch: inputs the device does not have are silent
+-        {
+-          _this->mInputBufPtrs.Set(c, c < _this->mDeviceInChans && pInputBufferD ? (pInputBufferD + (c * nFrames)) + i : _this->mSilentIn.data());
+-        }
+-        
+-        for (int c = 0; c < nouts; c++)
+-        {
+-          _this->mOutputBufPtrs.Set(c, (pOutputBufferD + (c * nFrames)) + i);
+-        }
+-        
+-        _this->mIPlug->AppProcess(_this->mInputBufPtrs.GetList(), _this->mOutputBufPtrs.GetList(), APP_SIGNAL_VECTOR_SIZE);
+-
+-        _this->mSamplesElapsed += APP_SIGNAL_VECTOR_SIZE;
++        _this->mInputBufPtrs.Set(c, c < _this->mDeviceInChans && pInputBufferD ? (pInputBufferD + (c * nFrames)) + i : _this->mSilentIn.data());
+       }
+-      
++
+       for (int c = 0; c < nouts; c++)
+       {
+-        pOutputBufferD[c * nFrames + i] *= APP_MULT;
++        _this->mOutputBufPtrs.Set(c, (pOutputBufferD + (c * nFrames)) + i);
+       }
+ 
+-      _this->mBufIndex++;
++      _this->mIPlug->AppProcess(_this->mInputBufPtrs.GetList(), _this->mOutputBufPtrs.GetList(), chunk);
++
++      _this->mSamplesElapsed += chunk;
+     }
+-    
++
++    for (int c = 0; c < nouts; c++)
++    {
++      for (uint32_t i = 0; i < nFrames; i++)
++        pOutputBufferD[c * nFrames + i] *= APP_MULT;
++    }
++
+     if (doFade)
+       ApplyFades(pOutputBufferD, nouts, nFrames, _this->mAudioEnding);
+     
