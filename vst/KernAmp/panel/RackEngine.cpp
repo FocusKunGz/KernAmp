@@ -658,8 +658,8 @@ void RackEngine::DrainWrites(KemperCore& core) {
   m_tail.store(t, std::memory_order_release);
 }
 
-void RackEngine::ShowKnobValue(const std::string& label, const std::string& value) {
-  m_panel.ShowPopup(label, value);
+void RackEngine::ShowKnobValue(const std::string& label, const std::string& value, const std::string& orig, float bar) {
+  m_panel.ShowPopup(label, value, orig, bar);
   m_popupUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
 }
 
@@ -694,6 +694,7 @@ bool RackEngine::Idle(int settleMs) {
     if (pos != m_morphPos) setMorph(pos);
     if (k >= 1.0) m_morphRamp.on = false;
   }
+  if (m_tapRelease) { m_tapRelease = false; dspTap(false); }
   pushUnsent();
   pollDsp();
   if (m_prof.phase != ProfPhase::Off) {   // Send / Return meters, about 6 times a second
@@ -2024,12 +2025,19 @@ bool RackEngine::HandleKnob(RackKnob k, double delta) {
         }
         return true;
       }
+      {   // [value] in the popup = the value before this turn began (kept while the popup stays up)
+        const LcdState& L0 = m_panel.State().lcd;
+        if (!(m_panel.PopupOpen() && L0.popupLabel == L0.knobLabel[(size_t)i])) m_touchOrig = L0.knobValue[(size_t)i];
+      }
       m_panel.TurnSoftKnob(i, delta);
       // An edit page shows each soft knob's value under its name; the rig page shows only the names
       // (Bass / Middle / Treble / Presence), so there the value pops up like the front knobs'.
       const LcdState& L = m_panel.State().lcd;
       if (L.home && m_panel.SoftKnobNrpn(i) >= 0 && !L.knobValue[(size_t)i].empty())
         ShowKnobValue(L.knobLabel[(size_t)i], L.knobValue[(size_t)i]);
+      else if (!L.home && m_panel.SoftKnobNrpn(i) >= 0 && !L.knobValue[(size_t)i].empty()) {   // edit page: value, stored value, bar
+        ShowKnobValue(L.knobLabel[(size_t)i], L.knobValue[(size_t)i], m_touchOrig, (float)m_panel.SoftKnobValue01(i));
+      }
       return true;
     }
     case RackKnob::Browse:
@@ -2158,7 +2166,11 @@ void RackEngine::HandleButton(RackButton b) {
     case B::RigDown: if (Mode() == 3) StepPerformance(-1); else StepRig(+5); break;
     case B::Tap:   // the tempo shows while tapping (the DSP's answer replaces it when it comes, onDspValue)
       if (HostTempoActive()) tap();
-      else { dspTap(true); dspTap(false); }
+      else {
+        if (m_tapRelease) dspTap(false);   // the previous tap's release first
+        dspTap(true);
+        m_tapRelease = true;   // released by Idle: press and release in one block can be missed by the DSP
+      }
       ShowKnobValue(HostTempoActive() ? "Tempo (host)" : "Tempo", FormatValue("Patch/Tempo", m_panel.Value(nrpn("Patch/Tempo"), 120 * 64)));
       break;
     default: break;

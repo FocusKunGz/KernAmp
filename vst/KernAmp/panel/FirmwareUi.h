@@ -31,6 +31,7 @@ struct ViewItem {
   std::string text;     // label shown on the LCD
   std::string visible;  // visibility expression (not evaluated yet; kept for later)
   int block = -1;       // index of the enclosing <block>, -1 if none
+  std::string blockName;  // that <block>'s id ("main eq"), "" if none: the page title of the plain sections
 };
 
 struct View {

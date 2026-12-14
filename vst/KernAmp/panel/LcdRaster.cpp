@@ -154,6 +154,22 @@ void LcdRaster::render(const LcdState& L) {
   const uint32_t rev = m_rev;
   const std::vector<uint8_t> before = m_px;
   renderPage(L);
+  // a soft knob of an edit page turning: "Label value [stored]" and a bar in the box right of the name box (device look)
+  if (L.popup && L.popupBar >= 0 && !L.home && !L.dialog && !L.noFirmware && L.mode == 2) {
+    const int x = 159, y = 33, w = 254;
+    fill(x + 1, y + 1, w - 2, 28, 0);
+    std::string t = L.popupLabel + " " + L.popupValue;
+    if (!L.popupOrig.empty()) t += " [" + L.popupOrig + "]";
+    text(t, x + 4, y + 13, w - 8, Bold, 1, Centre, 3);
+    const int bx = x + 8, bw = w - 16, by = y + 18;
+    frame(bx, by, bw, 8, 3);
+    const bool bi = !L.popupValue.empty() && (L.popupValue[0] == '+' || L.popupValue[0] == '-');   // signed value: bar from the middle
+    const int p = (int)std::lround(std::max(0.f, std::min(1.f, L.popupBar)) * (bw - 4));
+    if (bi) { const int c = (bw - 4) / 2; fill(bx + 2 + std::min(c, p), by + 2, std::abs(p - c), 4, 3); }
+    else fill(bx + 2, by + 2, p, 4, 3);
+    if (m_rev == rev && before != m_px) ++m_rev;
+    return;
+  }
   // the value of the knob being turned: a framed box over the middle rows (soft-button tabs stay visible)
   if (L.popup && !L.dialog && !L.noFirmware && (L.mode == 2 || L.mode == 3)) {
     const uint8_t ink = 3, faint = 1, off = 0;
@@ -432,14 +448,19 @@ void LcdRaster::renderPage(const LcdState& L) {
     // edit page (as on the device): the signal chain with the open slot marked, the slot name small over the
     // effect name in a dark box, page n/m and the padlock in the box beside it, then per knob its value (small)
     // over its label
-    drawChain();
-    fill(3, 33, 295, 31, ink);
-    text(L.slotName, 8, 44, 285, Small, 1, Left, off);
-    text(L.title, 8, 59, 285, Bold, 1, Left, off);
-    frame(302, 33, kW - 304, 31, faint);
-    text(L.subtitle, 302, 52, kW - 304, Small, 1, Centre, grey);
+    // name box 148 px wide, as photographed (Output pages): small section name and "[Page n/m]" over the bold page name;
+    // the box on its right (254 px) is empty / holds the padlock, and shows the value of a soft knob while it turns
+    if (!L.plain) drawChain();
+    fill(4, 33, 148, 30, ink);
+    const std::string tag = L.subtitle.empty() ? std::string() : "[Page " + L.subtitle + "]";
+    std::string sec = L.slotName;   // "OUTPUT Section" gives way to "OUTPUT" when it would run into the page tag
+    if (textWidth(sec, Small, 1) + textWidth(tag, Small, 1) + 4 > 140 && sec.size() > 8 && sec.compare(sec.size() - 8, 8, " Section") == 0) sec.erase(sec.size() - 8);
+    text(sec, 8, 44, 140 - textWidth(tag, Small, 1) - 2, Small, 1, Left, off);
+    if (!tag.empty()) text(tag, 8, 44, 140, Small, 1, Right, off);
+    text(L.title, 8, 58, 140, Bold, 1, Left, off);
+    frame(159, 33, 254, 30, ink);
     if (L.locked) {   // padlock: shackle + body
-      const int lx = kW - 14, ly = 37;
+      const int lx = 396, ly = 37;
       frame(lx + 1, ly, 5, 5, ink);
       fill(lx, ly + 4, 7, 6, ink);
       fill(lx + 3, ly + 6, 1, 2, off);
