@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Zamphenom and KernAmp contributors. GPLv3 or later (see LICENSE).
 #include "PanelModel.h"
 
+#include <cctype>
 #include <chrono>
 
 #include <algorithm>
@@ -507,7 +508,28 @@ void PanelModel::Rebuild() {
     int pages = 1;
     CollectPage(knobs, buttons, pages);
     m_page = std::min(m_page, pages - 1);
-    if (pages > 1) L.subtitle = std::to_string(m_page + 1) + "/" + std::to_string(pages);
+    L.subtitle = std::to_string(m_page + 1) + "/" + std::to_string(pages);
+    if (m_open == Module::Input || m_open == Module::Output || m_open == Module::Rig || m_open == Module::System || m_open == Module::Quick) {
+      // as on the device: no signal chain, "OUTPUT Section" small over the page's name in the dark box. The name is the
+      // firmware's <block id> of the page's first item ("main eq" -> "Main EQ"); a page without a block keeps the view's name.
+      L.plain = true;
+      std::string sec = ViewIdFor(m_open);
+      for (auto& ch : sec) ch = (char)std::toupper((unsigned char)ch);
+      L.slotName = sec + " Section";
+      const size_t k0 = (size_t)(m_page * 4);
+      const ViewItem* first = k0 < knobs.size() ? knobs[k0] : k0 < buttons.size() ? buttons[k0] : nullptr;
+      if (first && !first->blockName.empty()) {
+        std::string t;
+        bool up = true;
+        for (char c : first->blockName) {
+          t += up ? (char)std::toupper((unsigned char)c) : c;
+          up = c == ' ' || c == '/';
+        }
+        const size_t eq = t.find(" Eq");
+        if (eq != std::string::npos) t.replace(eq, 3, m_open == Module::Output ? " Output EQ" : " EQ");   // "Main Output EQ" as on the device
+        L.title = t;
+      }
+    }
     L.page = m_page;
     L.pages = pages;
     for (int k = 0; k < 4; ++k) {
@@ -615,6 +637,8 @@ void PanelModel::Rebuild() {
   L.popup = m_popup.open;
   L.popupLabel = m_popup.label;
   L.popupValue = m_popup.value;
+  L.popupOrig = m_popup.orig;
+  L.popupBar = m_popup.bar;
   if (m_dialog.open) {
     L.dialog = true;
     L.dialogTitle = m_dialog.title;

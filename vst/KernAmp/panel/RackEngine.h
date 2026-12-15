@@ -240,7 +240,7 @@ class RackEngine {
   float ButtonLight(RackButton b) const;            // see RackHost::ButtonLight
   // The LCD shows a turned knob's value for a moment (LcdState::popup); HandleKnob does it for the knobs
   // it owns, the plugin for GAIN / VOLUME. FormatValue: the parameter's value the way the device shows it.
-  void ShowKnobValue(const std::string& label, const std::string& value);
+  void ShowKnobValue(const std::string& label, const std::string& value, const std::string& orig = std::string(), float bar = -1);
   // MIDI from a floorboard, UI thread (the plug-in hands the audio thread's messages over). The device's CC map
   // (KEMPER PROFILER MIDI Parameter Documentation 14.2, "MIDI Commands"): module switches 16-29, TAP 30, rotary speed /
   // delay infinity / freeze 33-35, performance and rig selection 47-54, Panorama 10, Delay / Reverb Mix and Feedback /
@@ -284,6 +284,7 @@ class RackEngine {
   // tempo edited by hand. TAP then only moves the beat; with the transport running the TAP key flashes on
   // the host's beats. Not a rig edit, not undoable.
   void SetFollowHostTempo(bool on) { m_followHost.store(on, std::memory_order_relaxed); }
+  void SetSoftTap(bool on) { m_softTap.store(on, std::memory_order_relaxed); }   // TAP measured by tap() instead of the DSP
   bool FollowsHostTempo() const { return m_followHost.load(std::memory_order_relaxed); }
   bool HostTempoActive() const;                     // following, and the host gives a tempo
   bool FollowHostTempo();                           // UI, every idle: true if it changed the model (Flush next)
@@ -408,6 +409,7 @@ class RackEngine {
   // reports Patch/Tempo (512); held, it runs its beat scanner (Global/BeatDetectionActive 16086 reported 16383 / 0)
   // and reports the tempo it hears. research/AGENTS.md "TAP / Beat Scanner".
   void dspTap(bool press);
+  void enableRigTempo();
   std::chrono::steady_clock::time_point m_tapEditUntil{};   // DSP tempo reports until then are the tap's (rig edits)
   bool m_dspTapHeld = false, m_beatScan = false;
   // Effect buttons I-IIII (CC 75-78; the Remote / Stage UI/KeystateFLB_STOMP_n): the rig's ModMatrix slot n
@@ -433,6 +435,9 @@ class RackEngine {
   struct PerfScroll { bool on = false; int dir = 0; std::chrono::steady_clock::time_point next; } m_perfScroll;
   void perfPreselectStep(int dir);
   // MIDI CC state (HandleMidiCC)
+  std::string m_touchOrig;          // the soft knob being turned: its value text when the turn began (the popup's [..])
+  std::atomic<bool> m_softTap{false};
+  bool m_tapRelease = false;        // panel TAP: pressed, its release goes out on the next Idle (a press the DSP can see)
   bool m_ccTapHeld = false;         // CC 30 value 1 came, its 0 (release) not yet
   bool m_ccPerfHeld = false;        // CC 48/49 value 1 came in performance mode, its 0 stops (no second step)
   int m_midiBank = 1;               // Bank Select LSB (CC 32), 1..5: the 128-slot page the next Program Change addresses

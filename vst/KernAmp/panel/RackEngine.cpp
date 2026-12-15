@@ -658,8 +658,8 @@ void RackEngine::DrainWrites(KemperCore& core) {
   m_tail.store(t, std::memory_order_release);
 }
 
-void RackEngine::ShowKnobValue(const std::string& label, const std::string& value) {
-  m_panel.ShowPopup(label, value);
+void RackEngine::ShowKnobValue(const std::string& label, const std::string& value, const std::string& orig, float bar) {
+  m_panel.ShowPopup(label, value, orig, bar);
   m_popupUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
 }
 
@@ -694,6 +694,7 @@ bool RackEngine::Idle(int settleMs) {
     if (pos != m_morphPos) setMorph(pos);
     if (k >= 1.0) m_morphRamp.on = false;
   }
+  if (m_tapRelease) { m_tapRelease = false; dspTap(false); }
   pushUnsent();
   pollDsp();
   if (m_prof.phase != ProfPhase::Off) {   // Send / Return meters, about 6 times a second
@@ -1836,7 +1837,7 @@ bool RackEngine::HandleMidiCC(int cc, int v) {
     case 30: {   // TAP: 1 on press, 0 on release (one tap per press), or a lone 0 from a floorboard that sends one event
       // Into the DSP's own TAP (dspTap): it measures the taps, and held (no 0 for a while) it runs its beat scanner.
       // Following the host's tempo, TAP only moves the beat (tap()).
-      const bool dsp = !HostTempoActive();
+      const bool dsp = !HostTempoActive() && !m_softTap.load(std::memory_order_relaxed);
       if (v != 0) { if (dsp) dspTap(true); else tap(); m_ccTapHeld = true; }
       else if (m_ccTapHeld) { m_ccTapHeld = false; dspTap(false); }
       else if (dsp) { dspTap(true); dspTap(false); }
@@ -2024,12 +2025,19 @@ bool RackEngine::HandleKnob(RackKnob k, double delta) {
         }
         return true;
       }
+      {   // [value] in the popup = the value before this turn began (kept while the popup stays up)
+        const LcdState& L0 = m_panel.State().lcd;
+        if (!(m_panel.PopupOpen() && L0.popupLabel == L0.knobLabel[(size_t)i])) m_touchOrig = L0.knobValue[(size_t)i];
+      }
       m_panel.TurnSoftKnob(i, delta);
       // An edit page shows each soft knob's value under its name; the rig page shows only the names
       // (Bass / Middle / Treble / Presence), so there the value pops up like the front knobs'.
       const LcdState& L = m_panel.State().lcd;
       if (L.home && m_panel.SoftKnobNrpn(i) >= 0 && !L.knobValue[(size_t)i].empty())
         ShowKnobValue(L.knobLabel[(size_t)i], L.knobValue[(size_t)i]);
+      else if (!L.home && m_panel.SoftKnobNrpn(i) >= 0 && !L.knobValue[(size_t)i].empty()) {   // edit page: value, stored value, bar
+        ShowKnobValue(L.knobLabel[(size_t)i], L.knobValue[(size_t)i], m_touchOrig, (float)m_panel.SoftKnobValue01(i));
+      }
       return true;
     }
     case RackKnob::Browse:
@@ -2157,8 +2165,12 @@ void RackEngine::HandleButton(RackButton b) {
     case B::RigUp: if (Mode() == 3) StepPerformance(+1); else StepRig(-5); break;
     case B::RigDown: if (Mode() == 3) StepPerformance(-1); else StepRig(+5); break;
     case B::Tap:   // the tempo shows while tapping (the DSP's answer replaces it when it comes, onDspValue)
-      if (HostTempoActive()) tap();
-      else { dspTap(true); dspTap(false); }
+      if (HostTempoActive() || m_softTap.load(std::memory_order_relaxed)) tap();
+      else {
+        if (m_tapRelease) dspTap(false);   // the previous tap's release first
+        dspTap(true);
+        m_tapRelease = true;   // released by Idle: press and release in one block can be missed by the DSP
+      }
       ShowKnobValue(HostTempoActive() ? "Tempo (host)" : "Tempo", FormatValue("Patch/Tempo", m_panel.Value(nrpn("Patch/Tempo"), 120 * 64)));
       break;
     default: break;
@@ -2174,7 +2186,15 @@ double RackEngine::TempoBpm() const {
 // TAP: the interval between taps sets the rig tempo (average of the last few taps; a pause of more
 // than 2 s starts over), and every tap puts the beat -- the flashing TAP key -- on the tap. While the
 // tempo follows the host, the host's tempo wins (as on the device with MIDI clock): TAP only moves the beat.
+// A rig that has its tempo switched off (Patch/TempoEnable = Disabled; the Rig page greys the Tempo knob) ignores TAP: tapping
+// switches it on, as it does on the device (2026-12-15; the owner's rig MB - 5153 Ch1 has it off and TAP did nothing).
+void RackEngine::enableRigTempo() {
+  const int n = nrpn("Patch/TempoEnable");
+  if (n >= 0 && m_panel.Value(n, 1) == 0) m_panel.SetValue(n, 1);
+}
+
 void RackEngine::dspTap(bool press) {
+  if (press) enableRigTempo();
   if (!press && !m_dspTapHeld) return;
   m_dspTapHeld = press;
   const auto now = std::chrono::steady_clock::now();
@@ -2400,6 +2420,7 @@ RackEngine::FxLed RackEngine::EffectButtonLed(int i) const {
 }
 
 void RackEngine::tap() {
+  if (!HostTempoActive()) enableRigTempo();
   const auto now = std::chrono::steady_clock::now();
   if (!m_taps.empty() && now - m_taps.back() > std::chrono::seconds(2)) m_taps.clear();
   m_taps.push_back(now);
