@@ -889,6 +889,16 @@ void KernAmp::KnobReset(kernamp::RackKnob k)
 
 void KernAmp::ButtonPressed(kernamp::RackButton b)
 {
+  // TAP while the tempo follows the host did nothing to the tempo (the host wins): tapping is a request for the rig's own
+  // tempo, so Tempo Sync goes off first (the host parameter shows it; switch it on again to follow the host)
+#if !defined(APP_API)
+  if (b == kernamp::RackButton::Tap && mRack.HostTempoActive())
+  {
+    GetParam(kTempoSync)->Set(false);
+    SendParameterValueFromUI(kTempoSync, GetParam(kTempoSync)->GetNormalized());
+    mRack.SetFollowHostTempo(false);
+  }
+#endif
   mRack.HandleButton(b);
   FlushPanelWrites();
 }
