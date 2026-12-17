@@ -89,6 +89,14 @@ std::vector<int> padValues(int nrpnbase, const std::vector<int>& vals, const Fir
   return out;
 }
 
+// Wah Wah (type 1) Manual (unit offset 8): the DSP maps it through a pitch table whose top interval (Y:$400AC) puts the
+// resonance above Nyquist, so from about 15800 up the whole sound disappears (2026-12-17, see AGENTS.md). The value sent to
+// the DSP is limited; the model / file keep the real value. Same limit in tools/kipr2stream.py and RackEngine::queueDsp.
+std::vector<int> limitWahManual(std::vector<int> v) {
+  if (v.size() > 8 && v[0] == 1) v[8] = std::min(v[8], kWahManualMax);
+  return v;
+}
+
 std::vector<Msg> rigPayload(const KiprRig& r, const FirmwareUi& fw) {
   auto get = [&](int n) -> const std::vector<int>* { auto it = r.params.find(n); return it == r.params.end() ? nullptr : &it->second; };
   auto getOr = [&](int n, std::vector<int> def) { const auto* v = get(n); return v ? *v : def; };
@@ -113,7 +121,7 @@ std::vector<Msg> rigPayload(const KiprRig& r, const FirmwareUi& fw) {
   }
   if (const auto* v = get(1152)) if (!v->empty()) m.push_back(encMulti(1152, padValues(1152, *v, fw)));
   for (int n : {1280, 1408, 1536}) m.push_back(encMulti(n, padValues(n, getOr(n, {}), fw)));
-  for (int n : {6400, 6528, 6656, 6784, 7168, 7424, 7680, 7808}) m.push_back(encMulti(n, padValues(n, getOr(n, {}), fw)));
+  for (int n : {6400, 6528, 6656, 6784, 7168, 7424, 7680, 7808}) m.push_back(encMulti(n, limitWahManual(padValues(n, getOr(n, {}), fw))));
   m.push_back(encSingle(512, 7680));
   return m;
 }

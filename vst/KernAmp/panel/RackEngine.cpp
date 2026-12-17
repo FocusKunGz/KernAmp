@@ -639,6 +639,8 @@ void RackEngine::Flush(const Mirror& mirror) {
 }
 
 void RackEngine::queueDsp(int n, int v) {
+  for (int base : {6400, 6528, 6656, 6784, 7168})   // Wah Wah Manual: see kWahManualMax
+    if (n == base + 8 && m_panel.Value(base, 0) == 1) v = std::min(v, kWahManualMax);
   m_unsent[n] = v;
   // Profiling/StopStart and Profiling/PostProfiling are commands (start / abort a measurement, refine), not
   // settings: a new engine must not be told to start measuring again. Everything else is a state.

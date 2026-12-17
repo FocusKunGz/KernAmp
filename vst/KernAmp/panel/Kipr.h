@@ -40,6 +40,9 @@ bool ParseKipr(const std::vector<uint8_t>& bytes, KiprRig& rig, std::string& err
 // Builds the full boot stream exactly like `kipr2stream.py --profmidi <fw>/X/ProfMIDI.xml` (slim=false)
 // or with --slim (slim=true). Needs the firmware's ProfMIDI unit table, hence FirmwareUi.
 // `hwModel`: Global/DSPHardwareModel, the stream's first message -- 2 = Profiler MK1 Head/Rack, 4 = MK2
+// Highest Wah Wah Manual value sent to the DSP (above it the wah resonance leaves the audio band and the sound vanishes).
+constexpr int kWahManualMax = 14000;
+
 std::vector<uint8_t> BuildRigStream(const KiprRig& rig, const FirmwareUi& fw, bool slim = false, int hwModel = 2);
 
 // A rig change on a RUNNING engine (2026-11-20), cut from a boot stream above: 16097 (lamport time) = `lamport`,

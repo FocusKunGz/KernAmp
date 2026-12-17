@@ -247,7 +247,10 @@ def build_rig_payload(params, blobs, unit_sizes, unit_params):
 
     # 19-26. stomps 1-8
     for nrpn in [6400, 6528, 6656, 6784, 7168, 7424, 7680, 7808]:
-        msgs.append(kwire.enc_multi(nrpn, _pad(nrpn, params.get(nrpn, []))))
+        vals = _pad(nrpn, params.get(nrpn, []))
+        if len(vals) > 8 and vals[0] == 1:   # Wah Wah Manual: see limitWahManual in Kipr.cpp
+            vals = list(vals); vals[8] = min(vals[8], WAH_MANUAL_MAX)
+        msgs.append(kwire.enc_multi(nrpn, vals))
 
     # 27. closing single 512=7680
     msgs.append(kwire.enc_single(512, 7680))
@@ -327,6 +330,7 @@ def _build_post_rig_settings(slim=False):
 
 # Global/DSPHardwareModel (NRPN 16135), the first message the ARM sends: the DSP derives per-generation
 # behaviour from it. Values per the 14.2.x ARM program's model table: MK1 Head/Rack 2, MK2 Head/Rack 4.
+WAH_MANUAL_MAX = 14000
 HW_MODEL = {'MK1': 2, 'MK2': 4}
 
 
