@@ -256,6 +256,10 @@ bool RackEngine::profileSent(const KiprRig& r) {
 
 void RackEngine::rigChanged() {
   syncLinksToModel();   // SetRig cleared the model's values, the SYSTEM page shows these
+  // The DSP keeps the globals sent so far (Reference Pitch ...) across a rig change, but SetRig cleared the model's copy:
+  // the knob went back to the default and the next turn started from there (2026-12-17). Show what the DSP holds.
+  for (const auto& kv : m_dspWrites)
+    if (kv.first >= 16000) m_panel.Receive(kv.first, kv.second, false);
   if (m_fxPage >= 0) updateFxPage();   // the new rig's effect-button assignments
   // morph: the new rig's targets, the rig's own sound (its stream carries the parameters, not morphed)
   m_morphTarget.clear();
@@ -635,6 +639,8 @@ void RackEngine::Flush(const Mirror& mirror) {
 }
 
 void RackEngine::queueDsp(int n, int v) {
+  for (int base : {6400, 6528, 6656, 6784, 7168})   // Wah Wah Manual: see kWahManualMax
+    if (n == base + 8 && m_panel.Value(base, 0) == 1) v = std::min(v, kWahManualMax);
   m_unsent[n] = v;
   // Profiling/StopStart and Profiling/PostProfiling are commands (start / abort a measurement, refine), not
   // settings: a new engine must not be told to start measuring again. Everything else is a state.

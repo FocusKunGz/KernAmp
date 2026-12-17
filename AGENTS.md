@@ -1182,3 +1182,23 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **怎么验证的**：`rack_e2e` 整个跑完 248 通过 / 0 失败（固件 14.2.2，rig `2011 More Gain AC20`）。变异检查：把 `firstNumber` 和 `SetMode` 的关页改回旧行为后，新加的两条（参考音高、EQ → PERFORM）确实失败，其余仍通过；已还原。
 - **没验证**：OUTPUT 页那条没做变异检查（它只证明现在页有标题）；`KernAmp.cpp` 里的新调用 `BeginBlock(GetRenderingOffline(), nFrames / GetSampleRate())` 和 `DspInfoView.cpp` 没编译（要 iPlug2）；实时 Dropouts 数字没在 DAW / standalone 里对过。
 - 改动的文件：`panel/RackEngine.{h,cpp}`、`KernAmp.cpp`（一行）、`tests/rack_e2e.cpp`。
+
+## 2026-12-17 Reference Pitch 不记住 / standalone 选声道 + 保存设备 / Wah Manual 最大值静音（所有者报告 4 点）
+
+- **Reference Pitch 切页后回到旧值**：`PanelModel::SetRig` 清空 `m_values`，而 DSP 保留已发出的全局值（≥ 16000，`m_dspWrites`），所以换 rig / 切到 PERFORM 后旋钮显示回到 440.0，
+  再转又从错误的起点开始。现在 `RackEngine::rigChanged()` 把 `m_dspWrites` 里 ≥ 16000 的值用 `PanelModel::Receive(..., false)` 写回模型（不算 rig 修改）；另外 `TurnSoftKnob` 对 rig 里没有的值
+  从固件默认值（`def`，没有则 `center`）开始转，原来从 0 开始（Reference Pitch 第一次转动会跳到 424 Hz）。验证：小 harness（`PanelModel` + 所有者 kaos.bin 的固件数据）：转一下 = 440.3 Hz，
+  `SetRig` 后 440.0，`Receive` 后 440.3；`RackEngine.cpp` / `PanelModel.cpp` `-fsyntax-only` 通过。**没有**：`rack_e2e`、在插件 / App 里实际点。完整重新预热（`Configure`）仍会清掉 `m_dspWrites`，那时回到 rig 文件的值（DSP 也一样）。
+- **standalone 的音频设备**（补丁 `vst/patches/iplug2-app-select-channels.patch`，应用顺序 input-channels → keep-device → select-channels → vector-chunks，四个在固定版本上依次 `git apply` 通过）：
+  (1) Preferences 里选的输入 / 输出声道（`in1` / `out1`）以前只存进 `settings.ini`，`InitAudio` 一直 `firstChannel = 0`，所以多于 2 路的接口只能用 1–2。现在流从选中的声道开始
+  （输入 = min(插件输入, 设备输入 − first)；输出为了放下插件的全部输出，起点会前移）。Preferences 的 L 选项选的是一对（R 固定 = L + 1，iPlug2 的 TEMP 写法），所以选 3 = 声道 3 / 4。
+  (2) 流成功启动后立即 `UpdateINI()`（原来只在 Preferences 用 OK 关闭时才写）。所有者说“重开不记得接口”：我没能确定原因，这是我找到的唯一一处保存时机的缺口，**没有复现**。
+  (3) “拔掉旧接口才弹警告”：那是上次加的 keep-device 补丁的设计（保存的设备不在就不换成默认，保持静音并提示）。没改。
+  **没有编译、没有在 macOS / Windows 上运行。**
+- **Wah Manual 拉到最大没声音**：用所有者的 14.2.2 kaos.bin 导出的固件和 rig（`BM - Mars YM 100 dist`，Stomp D = Wah Wah，Mix 100%，PedalMode Off）在 DSP 里复现：白噪声输入，主输出 RMS
+  Manual 8192 −24.5、14000 −28.7、15000 −37.8、15800 −54.1、15841 −64.8、≥ 15900 −72.7 dBFS（底噪，不再变）；解释器和 JIT 结果相同（所以不是 JIT 问题）。
+  是 15840 附近开始的陡降，没有硬截断：像是滤波中心频率超出可听范围，滤波器通路消失。**这是固件 DSP 程序本身的行为，还是模拟器的错误，我无法判断**（没有真机对照）。**没有改任何东西。**
+  可选的处理：把 Wah 的 Manual 旋钮夹到约 15800（偏离固件），或等真机对照。
+- 测试工具（都在 scratchpad，不在仓库）：改过的 `render.cpp`（打印 slot 2 / 3 的 RMS）、`kipr2stream.build_stream` 打补丁改 Stomp D 的参数。
+- **Wah Manual（补充，2026-12-17）**：所有者认为是模拟器错误，不要夹值。曾做过夹到 15800 的提交，已撤销、没推送。频谱（白噪声，同一 rig，slot 2，平均 FFT 能量 dB，频段 100–500 / 0.5–1.5k / 1.5–3k / 3–6k / 6–12k / 12–20k Hz）：Manual 8192 = 9 / 13 / 2 / −7 / −53 / −81，峰在约 0.8 kHz；15000 = −8 / −13 / −8 / −2 / −26 / −61，峰约 3.5 kHz；15800 = −13 / −30 / −24 / −25 / −57 / −74；16383 = −36 / −47 / −43 / −38 / −69 / −84（平坦、整体很低）。峰值先随 Manual 上移到约 3.5 kHz，再没有继续上移而是整体塌掉，像系数计算数值溢出，不像滤波器只是移到了更高频率；所以倾向于模拟器算术错误，但**还没定位到出错的指令**（需要追踪 wah 系数设计子程序，对比 Manual 15000 与 16383 的系数内存）。
+- **Wah Manual 最大值（2026-12-17，取代上一条"没有改任何东西"）**：用 `-int` + 内存写钩子 / 每条指令回调追到了原因：DSP 把 Manual 值（X:$7F4）经 P:$48DF 节点查 Y:$400A3 起的 9 项音高表（`ed 09 15 21 2d 39 45 51 6d`，每项 `…0F86`，首尾两格步长 0x1C、中间 0x0C；表在固件段文件里，不是模拟器生成的）线性插值，结果交给 P:$20F4 的系数设计器。Manual 16383 → 表最后一项 0x6D0F84，设计器输出 Y:$3B ≈ −0.99、Y:$3C ≈ −0.49（共振在 Nyquist 附近），15000 → 0x5A2386、Y:$3B ≈ −0.03；整个输入→输出链除这几个值外状态完全相同（静音输入下三次运行只有 X:$7F4 / $9CB 不同）。**没有找到模拟器算术错误的证据**：表和设计器的输入都按固件写的算，也没有真机对照，所以不能断定真机在 Manual 10 也是静音的。所有者认为是模拟器问题并要求"无论如何声音不要消失"，所以加了一个**只作用于发给 DSP 的值**的上限：Wah Wah（类型 1）的 Manual（单元偏移 8）发给 DSP 前取 `min(v, kWahManualMax = 14000)`（`Kipr.h`）；模型 / UI / 音色文件 / STORE 保留原值。位置：`Kipr.cpp` 的 `limitWahManual`（rig 流）、`tools/kipr2stream.py`（`WAH_MANUAL_MAX`，两边保持一致）、`RackEngine::queueDsp`（面板 / 自动化的实时写入；Wah 的类型取模型里同一槽的当前类型）。14000 是按白噪声测的：Manual 8192 / 14000 / 15000 / 15800 / ≥15900 = −24.5 / −28.7 / −37.8 / −54.1 / −72.7 dBFS（slot 2，BM - Mars YM 100 dist，14.2.2 MK2 流）；用上限后 14000 与 16383 都是 −28.7。**没验证**：只对类型 1 做了；其它哇音类型（2–10、12、116）是否同样静音没测，没限制；Morph / 踏板写 DSP 的路径没限制；真机行为未知；`RackEngine.cpp` 只做了 `-fsyntax-only`，没有构建整个插件、没有跑 `rack_e2e`；Python 与 C++ 两个流生成器没有再 `cmp`（只在 Python 一侧用渲染验证）。顺带：旋钮范围在固件里就是 0..16383（`Pitch` 参数定义），和半音参数那种"声明范围小于旋钮范围"的问题不同。
