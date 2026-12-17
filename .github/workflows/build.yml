@@ -13,6 +13,12 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Which platform to build by hand (macOS minutes cost 10x, Windows 2x: build only what you need)'
+        type: choice
+        options: [macos, windows, both]
+        default: macos
 
 permissions:
   contents: read
@@ -50,6 +56,7 @@ jobs:
   macos:
     name: macOS (universal)
     needs: version
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'windows'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -183,6 +190,7 @@ jobs:
   windows:
     name: Windows x64
     needs: version
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'macos'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:

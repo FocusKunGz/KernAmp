@@ -1298,3 +1298,10 @@ imported performance (`loadPerformance`), not just highlight its row.
     Mac 的调度。块 32 在 48 kHz 确实接近预算，那个不是 64 也有的问题。
   - 下一步仍是所有者的机器上看新加的状态栏 / DSP Info 计数（见上一节）。
 - **CI**：2026-12-17 21:05 起 GitHub Actions 的作业都没有启动，原因是账号账单（"recent account payments have failed or your spending limit needs to be increased"），不是代码。所以这次的诊断计数改动 **没有被 CI 编译**（`KernAmp.cpp` 的改动本地也无法检查）。
+
+## 2026-12-17 CI：手动触发可只构建一个平台（所有者：Actions 费用 / 额度）
+
+- 仓库 `FocusKunGz/KernAmp` 是 **private**，Actions 分钟从账号额度扣（macOS ×10，Windows ×2）。2026-12-17 21:05 起所有作业因账单 / 额度问题无法启动（不是代码）。
+- 已做（经所有者同意）：关闭 PR #7（未删分支）；`claude-code-review.yml` 工作流在 GitHub 上禁用（文件还在，Actions 里可重新启用；它每次 PR push 都调用 Claude）；`claude.yml` 保持开启（只在评论时触发）。
+- `build.yml` 的 `workflow_dispatch` 新增输入 `platform`（macos / windows / both，默认 **macos**）：手动触发时跳过另一平台的作业。push / PR / tag 的行为不变（两个平台都构建）。
+  触发：`gh api -X POST repos/FocusKunGz/KernAmp/actions/workflows/build.yml/dispatches -f ref=<分支> -f 'inputs[platform]=macos'`。只检查了 YAML 能解析、`if` 表达式写法；**没有实际跑过**（账单未解决）。
