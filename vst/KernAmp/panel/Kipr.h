@@ -40,8 +40,13 @@ bool ParseKipr(const std::vector<uint8_t>& bytes, KiprRig& rig, std::string& err
 // Builds the full boot stream exactly like `kipr2stream.py --profmidi <fw>/X/ProfMIDI.xml` (slim=false)
 // or with --slim (slim=true). Needs the firmware's ProfMIDI unit table, hence FirmwareUi.
 // `hwModel`: Global/DSPHardwareModel, the stream's first message -- 2 = Profiler MK1 Head/Rack, 4 = MK2
-// Highest Wah Wah Manual value sent to the DSP (above it the wah resonance leaves the audio band and the sound vanishes).
-constexpr int kWahManualMax = 14000;
+// Wah types 1..8 (Wah Wah ... Wah Flanger, Wah Rate Reducer; not the bipolar 9 / 10 / 12 = Ring Mod / Freq Shifter / Formant Shift,
+// whose Manual is centred) get their Manual knob (unit offset 8) squeezed: the knob's full 0..10 sweep is the firmware's 0..3 (3 / 10
+// of the range), because the DSP's pitch table runs past the useful wah range and the top of it sounds out of range, and from about
+// 15800 up the whole sound disappears (2026-12-17, see AGENTS.md). Only the value sent to the DSP changes; the model / rig file
+// keep the real 0..16383. Same rule in tools/kipr2stream.py and RackEngine::queueDsp.
+inline bool IsSqueezedWahType(int type) { return type >= 1 && type <= 8; }
+inline int WahManualToDsp(int v) { return (v * 3 + 5) / 10; }
 
 std::vector<uint8_t> BuildRigStream(const KiprRig& rig, const FirmwareUi& fw, bool slim = false, int hwModel = 2);
 
