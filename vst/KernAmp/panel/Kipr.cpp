@@ -94,6 +94,7 @@ std::vector<int> padValues(int nrpnbase, const std::vector<int>& vals, const Fir
 // useful sweep ends at 3 on the 0..10 knob. Same rule in tools/kipr2stream.py and RackEngine::queueDsp.
 std::vector<int> limitWahManual(std::vector<int> v) {
   if (v.size() > 8 && IsSqueezedWahType(v[0])) v[8] = WahManualToDsp(v[8]);
+  if (v.size() > 10 && IsSqueezedWahType(v[0])) v[10] = WahRangeToDsp(v[10]);
   return v;
 }
 
