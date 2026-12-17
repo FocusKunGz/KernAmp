@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <utility>
 
 using namespace iplug;
 using namespace iplug::igraphics;
@@ -13,14 +15,15 @@ using namespace iplug::igraphics;
 namespace kernamp {
 
 namespace {
-const IColor kBack(250, 18, 19, 21), kHead(255, 30, 32, 36), kRowAlt(255, 24, 25, 28), kLine(255, 52, 55, 61),
-    kText(255, 214, 218, 224), kDim(255, 132, 138, 148), kAccent(255, 255, 165, 0), kSel(255, 46, 52, 62),
-    kCur(255, 70, 52, 18);
-constexpr float kHeadH = 44, kChipH = 30, kColH = 24, kRowH = 22, kPad = 12;
+// Colours follow the screenshot of Kemper's Rig Manager the owner asked for: mid-grey surfaces, the loaded row in green.
+const IColor kBack(255, 58, 58, 60), kSide(255, 50, 50, 52), kTitle(255, 38, 38, 40), kHead(255, 46, 46, 48), kRowA(255, 66, 66, 68),
+    kRowB(255, 61, 61, 63), kLine(255, 34, 34, 36), kText(255, 226, 228, 232), kDim(255, 158, 160, 166), kAccent(255, 255, 165, 0),
+    kSel(255, 86, 86, 94), kCur(255, 84, 148, 92), kBtn(255, 78, 108, 84), kBtnOff(255, 64, 64, 66), kPill(255, 82, 82, 86);
+constexpr float kTitleH = 30, kSideW = 250, kDetW = 300, kTopH = 40, kColH = 26, kRowH = 26, kPad = 10, kStatusH = 34, kChainH = 86;
 
-// columns: label, share of the width, sort key (RackEngine sort code / 2)
+// columns: label, share of the width, sort key (RackEngine sort code / 2; -1 = not sortable)
 struct Col { const char* label; float w; int key; };
-const Col kCols[] = {{"Name", 0.33f, 0}, {"Author", 0.17f, 1}, {"Amp / Cabinet", 0.30f, 3}, {"Gain", 0.07f, 4}, {"Date", 0.13f, 2}};
+const Col kCols[] = {{"Name", 0.31f, 0}, {"Date", 0.17f, 2}, {"Author", 0.16f, 1}, {"Gain", 0.11f, 4}, {"Favorite", 0.07f, -1}, {"Amp Name", 0.18f, 3}};
 
 const float kPerfW[7] = {0.05f, 0.23f, 0.144f, 0.144f, 0.144f, 0.144f, 0.144f};   // Performances tab: #, name, 5 slots
 
@@ -32,6 +35,14 @@ std::string baseName(const std::string& p) {
   const size_t s = p.find_last_of("\\/");
   return s == std::string::npos ? p : p.substr(s + 1);
 }
+// DrawText does not clip: cut a string to about `w` points at font size `px` (UTF-8 safe), ".." at the end
+std::string clip(const std::string& s, float w, float px) {
+  size_t n = (size_t)std::max(1.f, w / (px * 0.52f));
+  if (s.size() <= n) return s;
+  n = n > 2 ? n - 2 : n;
+  while (n > 0 && (s[n] & 0xC0) == 0x80) --n;
+  return s.substr(0, n) + "..";
+}
 }  // namespace
 
 RigManagerView::RigManagerView(const IRECT& bounds, RackEngine& engine, std::function<void()> onClose)
@@ -39,44 +50,51 @@ RigManagerView::RigManagerView(const IRECT& bounds, RackEngine& engine, std::fun
   mIgnoreMouse = false;
 }
 
-IRECT RigManagerView::closeRect() const { return IRECT(mRECT.R - kPad - 26, mRECT.T + 9, mRECT.R - kPad, mRECT.T + 35); }
-IRECT RigManagerView::tabRect(int tab) const { return IRECT(mRECT.L + 150 + tab * 112, mRECT.T + 9, mRECT.L + 150 + tab * 112 + 106, mRECT.T + 35); }
-IRECT RigManagerView::importRect() const { const IRECT s = searchRect(); return IRECT(s.L - 12 - 128, s.T, s.L - 12, s.B); }
-IRECT RigManagerView::importPerfRect() const { const IRECT s = importRect(); return IRECT(s.L - 8 - 150, s.T, s.L - 8, s.B); }
-IRECT RigManagerView::searchRect() const { return IRECT(mRECT.R - kPad - 26 - 12 - 240, mRECT.T + 9, mRECT.R - kPad - 26 - 12, mRECT.T + 35); }
+IRECT RigManagerView::closeRect() const { return IRECT(mRECT.R - kPad - 22, mRECT.T + 4, mRECT.R - kPad, mRECT.T + 26); }
+IRECT RigManagerView::sideRect() const { return IRECT(mRECT.L, mRECT.T + kTitleH, mRECT.L + kSideW, mRECT.B - kChainH - kStatusH); }
+IRECT RigManagerView::detailRect() const { return IRECT(mRECT.R - kDetW, mRECT.T + kTitleH, mRECT.R, mRECT.B - kChainH - kStatusH); }
+IRECT RigManagerView::chainRect() const { return IRECT(mRECT.L, mRECT.B - kChainH - kStatusH, mRECT.R, mRECT.B - kStatusH); }
+IRECT RigManagerView::statusRect() const { return IRECT(mRECT.L, mRECT.B - kStatusH, mRECT.R, mRECT.B); }
+IRECT RigManagerView::searchRect() const {
+  const float r = mRECT.R - kDetW - kPad;
+  return IRECT(r - 260, mRECT.T + kTitleH + 6, r, mRECT.T + kTitleH + 6 + 28);
+}
 IRECT RigManagerView::listRect() const {
-  return IRECT(mRECT.L + kPad, mRECT.T + kHeadH + kChipH + kColH, mRECT.R - kPad, mRECT.B - kPad);
+  return IRECT(mRECT.L + kSideW, mRECT.T + kTitleH + kTopH + kColH, mRECT.R - kDetW, mRECT.B - kChainH - kStatusH);
 }
 int RigManagerView::visibleRows() const { return std::max(1, (int)(listRect().H() / kRowH)); }
 
 void RigManagerView::Open() {
+  refreshRigs();    // both lists, so the sidebar counts are right whichever tab is showing
+  refreshPerfs();
   refresh();
   const auto it = std::find(m_rows.begin(), m_rows.end(), m_engine.Settings().rigPath);
-  m_sel = it == m_rows.end() ? -1 : (int)(it - m_rows.begin());
+  m_sel = m_tab == 1 ? -1 : it == m_rows.end() ? -1 : (int)(it - m_rows.begin());
   if (m_sel >= 0) ensureVisible(m_sel);
   Hide(false);
   SetDirty(false);
 }
 
-void RigManagerView::refresh() {
-  if (m_tab == 1) {   // Performances: every performance that has a name or a rig in a slot (the bank has 125 positions, most empty)
-    m_perfRows.clear();
-    const auto& lib = m_engine.Performances();
-    const std::string q = lower(m_search);
-    for (size_t i = 0; i < lib.size(); ++i) {
-      const Performance& p = lib.at(i);
-      std::string hay = lower(p.name + " " + p.author);
-      bool any = false;
-      for (const auto& sl : p.slots) { any = any || !sl.rig.empty(); hay += " " + lower(sl.name); }
-      if (!any && p.name.empty()) continue;
-      if (!q.empty() && hay.find(q) == std::string::npos) continue;
-      m_perfRows.push_back((int)i);
-    }
-    m_scroll = std::max(0, std::min(m_scroll, rowCount() - visibleRows()));
-    if (m_sel >= rowCount()) m_sel = rowCount() - 1;
-    return;
+void RigManagerView::refreshPerfs() {   // every performance that has a name or a rig in a slot (the bank has 125 positions, most empty)
+  m_perfRows.clear();
+  const auto& lib = m_engine.Performances();
+  const std::string q = lower(m_search);
+  m_nPerfs = 0;
+  for (size_t i = 0; i < lib.size(); ++i) {
+    const Performance& p = lib.at(i);
+    std::string hay = lower(p.name + " " + p.author);
+    bool any = false;
+    for (const auto& sl : p.slots) { any = any || !sl.rig.empty(); hay += " " + lower(sl.name); }
+    if (!any && p.name.empty()) continue;
+    ++m_nPerfs;
+    if (!q.empty() && hay.find(q) == std::string::npos) continue;
+    m_perfRows.push_back((int)i);
   }
+}
+
+void RigManagerView::refreshRigs() {
   m_rows = m_engine.BrowseList();
+  m_nRigs = (int)m_rows.size();
   if (!m_search.empty()) {
     const std::string q = lower(m_search);
     m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(), [&](const std::string& p) {
@@ -84,8 +102,12 @@ void RigManagerView::refresh() {
       return lower(r.name + " " + r.author + " " + r.amp + " " + baseName(p)).find(q) == std::string::npos;
     }), m_rows.end());
   }
-  m_scroll = std::max(0, std::min(m_scroll, (int)m_rows.size() - visibleRows()));
-  if (m_sel >= (int)m_rows.size()) m_sel = (int)m_rows.size() - 1;
+}
+
+void RigManagerView::refresh() {
+  if (m_tab == 1) refreshPerfs(); else refreshRigs();
+  m_scroll = std::max(0, std::min(m_scroll, rowCount() - visibleRows()));
+  if (m_sel >= rowCount()) m_sel = rowCount() - 1;
 }
 
 void RigManagerView::ensureVisible(int row) {
@@ -119,62 +141,221 @@ bool RigManagerView::IsDirty() {
   return IControl::IsDirty();
 }
 
+// ---- drawing ------------------------------------------------------------------------------------------------
+
+void RigManagerView::drawSidebar(IGraphics& g) {
+  const IRECT sr = sideRect();
+  g.FillRect(kSide, sr);
+  const IText txt(13.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+  const IText bold(14.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+  const IText cnt(11.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle);
+  float y = sr.T + 8;
+  // kind: 0 globe, 1 folder, 2 filter (small dot); hit kind / value as in m_hits
+  auto row = [&](int icon, float indent, const std::string& label, int count, bool sel, bool head, int hitKind, int hitValue) {
+    const IRECT rr(sr.L, y, sr.R, y + 26);
+    if (sel) g.FillRect(kSel, rr);
+    const float ix = sr.L + 14 + indent, cy = y + 13;
+    if (icon == 0) {
+      g.DrawCircle(kDim, ix + 7, cy, 7.f, nullptr, 1.2f);
+      g.DrawLine(kDim, ix, cy, ix + 14, cy, nullptr, 1.f);
+      g.DrawEllipse(kDim, IRECT(ix + 3, cy - 7, ix + 11, cy + 7), nullptr, 1.f);
+    } else if (icon == 1) {
+      g.FillRoundRect(kDim, IRECT(ix, cy - 5, ix + 15, cy + 7), 2.f);
+      g.FillRect(kDim, IRECT(ix, cy - 7, ix + 7, cy - 4));
+    } else {
+      g.FillCircle(sel ? kAccent : kDim, ix + 5, cy, 2.5f);
+    }
+    g.DrawText(head ? bold : txt, clip(label, sr.W() - indent - 90, 13).c_str(), IRECT(ix + 24, y, sr.R - 50, y + 26));
+    if (count >= 0) {
+      const std::string c = std::to_string(count);
+      const float w = std::max(26.f, 9.f + 7.f * (float)c.size());
+      const IRECT pill(sr.R - 12 - w, y + 5, sr.R - 12, y + 21);
+      g.FillRoundRect(kPill, pill, 8.f);
+      g.DrawText(cnt, c.c_str(), pill);
+    }
+    if (hitKind >= 0) m_hits.push_back({rr, hitKind, hitValue});
+    y += 26;
+  };
+  const FirmwareUi& fw = m_engine.Firmware();
+  row(0, 0, "All Rigs", m_nRigs, false, true, 2, 0);
+  row(1, 14, "Local Library", m_nRigs, m_tab == 0, false, 2, 0);
+  if (const auto* l = fw.listEntries("FilterList"))   // the firmware's filter list, those this browser can evaluate
+    for (const auto& e : *l) {
+      if (!RackEngine::FilterSupported(e.first)) continue;
+      row(2, 30, e.second, -1, m_tab == 0 && m_engine.RigFilter() == e.first, false, 0, e.first);
+    }
+  y += 8;
+  row(0, 0, "All Performances", m_nPerfs, false, true, 2, 1);
+  row(1, 14, "Local Library", m_nPerfs, m_tab == 1, false, 2, 1);
+
+  // import buttons at the bottom of the sidebar
+  auto button = [&](const IRECT& r, const char* label, int kind) {
+    g.FillRoundRect(kBtnOff, r, 4.f);
+    g.DrawRoundRect(kLine, r, 4.f);
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), label, r);
+    m_hits.push_back({r, kind, 0});
+  };
+  button(IRECT(sr.L + 12, sr.B - 42, sr.R - 12, sr.B - 14), "Import Performance...", 4);
+  button(IRECT(sr.L + 12, sr.B - 76, sr.R - 12, sr.B - 48), "Import Folder...", 3);
+}
+
+void RigManagerView::drawDetails(IGraphics& g) {
+  const IRECT dr = detailRect();
+  g.FillRect(kSide, dr);
+  const FirmwareUi& fw = m_engine.Firmware();
+  float y = dr.T + 8;
+  auto section = [&](const char* name) {
+    g.FillRect(kTitle, IRECT(dr.L + 6, y, dr.R - 6, y + 26));
+    g.DrawText(IText(14.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle), name, IRECT(dr.L + 12, y, dr.R - 12, y + 26));
+    y += 28;
+  };
+  auto kv = [&](const char* k, const std::string& v) {
+    g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), k, IRECT(dr.L + 12, y, dr.L + 112, y + 22));
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle), clip(v, dr.W() - 130, 12).c_str(),
+               IRECT(dr.L + 118, y, dr.R - 12, y + 22));
+    y += 22;
+  };
+  if (m_tab == 1) {   // a performance: name and the five slots
+    const auto& lib = m_engine.Performances();
+    const int row = m_sel >= 0 && m_sel < (int)m_perfRows.size() ? m_sel : -1;
+    section("Performance");
+    if (row < 0 || (size_t)m_perfRows[(size_t)row] >= lib.size()) { kv("", "Select a performance"); return; }
+    const int pi = m_perfRows[(size_t)row];
+    const Performance& p = lib.at((size_t)pi);
+    kv("Name", p.name.empty() ? std::string("(unnamed)") : p.name);
+    kv("Position", std::to_string(pi + 1));
+    if (!p.author.empty()) kv("Author", p.author);
+    y += 6;
+    section("Slots");
+    for (size_t k = 0; k < 5; ++k) kv(("Slot " + std::to_string(k + 1)).c_str(), p.slots[k].rig.empty() ? std::string("-") : p.slots[k].name);
+    return;
+  }
+  const std::string path = m_sel >= 0 && m_sel < (int)m_rows.size() ? m_rows[(size_t)m_sel] : m_engine.Settings().rigPath;
+  section("Rig");
+  if (path.empty()) { kv("", "No rig"); return; }
+  const auto& r = m_engine.Info(path);
+  kv("Name", r.name);
+  kv("Author", r.author);
+  kv("Instrument", r.category == 2 ? "Bass" : r.category == 3 ? "Acoustic" : "Guitar");
+  kv("Date", r.date);
+  g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), "Favorite", IRECT(dr.L + 12, y, dr.L + 112, y + 22));
+  g.DrawRect(kDim, IRECT(dr.L + 118, y + 4, dr.L + 132, y + 18));
+  if (r.favourite) g.FillRect(kText, IRECT(dr.L + 121, y + 7, dr.L + 129, y + 15));
+  y += 22;
+  kv("File", baseName(path));
+  y += 6;
+  section("Amp");
+  kv("Name", r.amp == "/" ? std::string() : r.amp);
+  kv("Gain", r.gain >= 0 ? fw.formatValue("Stack/Amp/Gain", r.gain) : std::string());
+}
+
+// the loaded rig's signal chain, like the strip of icons in Rig Manager: Rig, Input, Stomp A-D, Amp, X, Mod, Delay, Reverb, Output
+void RigManagerView::drawChain(IGraphics& g) {
+  const IRECT cr = chainRect();
+  g.FillRect(kTitle, cr);
+  const PanelState& st = m_engine.Model().State();
+  const LcdState& L = st.lcd;
+  struct Cell { std::string glyph, label; Module mod; int chain; };   // chain: index into LcdState::chain*, -1 = fixed
+  const Cell cells[] = {{"RIG", "Rig", Module::Rig, -1},        {"IN", "Input", Module::Input, -1},
+                        {"", "Stomp A", Module::StompA, 0},     {"", "Stomp B", Module::StompB, 1},
+                        {"", "Stomp C", Module::StompC, 2},     {"", "Stomp D", Module::StompD, 3},
+                        {"", "Amp / Cab", Module::Amp, 4},      {"", "X", Module::X, 5},
+                        {"", "Mod", Module::Mod, 6},            {"", "Delay", Module::Delay, 7},
+                        {"", "Reverb", Module::Reverb, 8},      {"OUT", "Output", Module::Output, -1}};
+  const float cw = cr.W() / 12.f;
+  for (int i = 0; i < 12; ++i) {
+    const Cell& c = cells[i];
+    const float cx = cr.L + cw * (float)i + cw * 0.5f;
+    const IRECT box(cx - 30, cr.T + 10, cx + 30, cr.T + 54);
+    const bool open = c.chain >= 0;
+    const bool empty = open && L.chainEmpty[(size_t)c.chain];
+    const bool on = open ? L.chainOn[(size_t)c.chain] : true;
+    const bool amp = c.chain == 4;
+    const uint32_t rgb = st.moduleLed[(size_t)c.mod].rgb;
+    IColor col = kDim;
+    if (open && !empty && on && rgb > 1) col = IColor(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    else if (amp && on) col = kText;
+    g.FillRoundRect(amp ? IColor(255, 78, 78, 82) : IColor(255, 66, 66, 68), box, 5.f);
+    std::string glyph = c.glyph;
+    if (open) glyph = empty ? std::string("-") : L.chainTag[(size_t)c.chain];
+    g.DrawText(IText(14.f, col, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(glyph, 58, 14).c_str(), box);
+    if (open && !empty && !on) g.DrawLine(kDim, box.L + 6, box.B - 6, box.R - 6, box.T + 6, nullptr, 1.2f);
+    g.DrawText(IText(12.f, empty ? kDim : col, "Roboto-Regular", EAlign::Center, EVAlign::Middle), c.label.c_str(),
+               IRECT(cx - cw / 2, cr.T + 56, cx + cw / 2, cr.T + 76));
+  }
+}
+
 void RigManagerView::Draw(IGraphics& g) {
   m_drawnRig = m_engine.Settings().rigPath;
   m_drawnPending = m_engine.PendingRig();
   m_drawnStatus = m_engine.GetStatus();
   m_hits.clear();
   const FirmwareUi& fw = m_engine.Firmware();
-  const IText title(17.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
   const IText txt(13.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
   const IText dim(12.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
-  const IText centre(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle);
 
   g.FillRect(kBack, mRECT);
-  // header: title, folder, count, search, close
-  const IRECT head(mRECT.L, mRECT.T, mRECT.R, mRECT.T + kHeadH);
-  g.FillRect(kHead, head);
-  g.DrawText(title, "Rig Manager", IRECT(head.L + kPad, head.T, head.L + 148, head.B));
-  const std::string& cur = m_engine.Settings().rigPath;
-  const size_t sep = cur.find_last_of("\\/");
-  const std::string folder = sep == std::string::npos ? std::string("(no rig folder -- choose a rig with Rig...)") : cur.substr(0, sep);
-  g.DrawText(dim, (folder + "   " + std::to_string(rowCount()) + (m_tab == 1 ? " performances" : " rigs") + (m_note.empty() ? (m_tab == 1 ? "" : "   |   double-click a name to rename") : "   |   " + m_note)).c_str(),
-             IRECT(tabRect(1).R + 12, head.T, importPerfRect().L - 10, head.B));
-  for (int t = 0; t < 2; ++t) {
-    const IRECT tr = tabRect(t);
-    const bool on = m_tab == t;
-    g.FillRoundRect(on ? kAccent : IColor(255, 44, 47, 53), tr, 4.f);
-    g.DrawText(on ? IText(13.f, IColor(255, 20, 20, 20), "Roboto-Regular", EAlign::Center, EVAlign::Middle) : centre, t ? "Performances" : "Rigs", tr);
-  }
-  const IRECT ir = importRect();
-  g.FillRoundRect(IColor(255, 44, 47, 53), ir, 4.f);
-  g.DrawRoundRect(kLine, ir, 4.f);
-  g.DrawText(centre, "Import Folder...", ir);
-  const IRECT pr = importPerfRect();
-  g.FillRoundRect(IColor(255, 44, 47, 53), pr, 4.f);
-  g.DrawRoundRect(kLine, pr, 4.f);
-  g.DrawText(centre, "Import Performance...", pr);
-  const IRECT sr = searchRect();
-  g.FillRoundRect(IColor(255, 12, 13, 15), sr, 4.f);
-  g.DrawRoundRect(kLine, sr, 4.f);
-  g.DrawText(m_search.empty() ? dim : txt, m_search.empty() ? "Search name, author, amp..." : m_search.c_str(), sr.GetPadded(-8.f));
+  // title bar: "Rigs (Local Library)" in the middle, close at the right
+  g.FillRect(kTitle, IRECT(mRECT.L, mRECT.T, mRECT.R, mRECT.T + kTitleH));
+  g.DrawText(IText(13.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), m_tab == 1 ? "Performances (Local Library)" : "Rigs (Local Library)",
+             IRECT(mRECT.L, mRECT.T, mRECT.R, mRECT.T + kTitleH));
   const IRECT cr = closeRect();
-  g.FillRoundRect(IColor(255, 44, 47, 53), cr, 4.f);
-  g.DrawLine(kText, cr.L + 8, cr.T + 8, cr.R - 8, cr.B - 8, nullptr, 1.5f);
-  g.DrawLine(kText, cr.R - 8, cr.T + 8, cr.L + 8, cr.B - 8, nullptr, 1.5f);
+  g.FillRoundRect(IColor(255, 68, 68, 72), cr, 4.f);
+  g.DrawLine(kText, cr.L + 7, cr.T + 7, cr.R - 7, cr.B - 7, nullptr, 1.5f);
+  g.DrawLine(kText, cr.R - 7, cr.T + 7, cr.L + 7, cr.B - 7, nullptr, 1.5f);
 
-  if (m_tab == 1) {   // ---- Performances tab: a list like the rig list; a click loads the performance (PERFORM mode, slot 1) ----
-    const IRECT lr = listRect();
-    const float hy = lr.T - kColH;
-    g.FillRect(kHead, IRECT(lr.L, hy - kChipH, lr.R, lr.T));
+  drawSidebar(g);
+  drawDetails(g);
+  drawChain(g);
+
+  // search + count line above the table
+  const IRECT sr = searchRect();
+  g.FillRoundRect(IColor(255, 40, 40, 42), sr, 6.f);
+  g.DrawText(m_search.empty() ? dim : txt, m_search.empty() ? "Search for..." : clip(m_search, sr.W() - 20, 13).c_str(), sr.GetPadded(-10.f));
+  {
+    std::string info = std::to_string(rowCount()) + (m_tab == 1 ? " performances" : " rigs");
+    if (m_tab == 0)
+      if (const auto* l = fw.listEntries("SortList"))
+        for (const auto& e : *l)
+          if (e.first == m_engine.RigSort()) info += "   |   sorted: " + e.second;
+    g.DrawText(dim, info.c_str(), IRECT(mRECT.L + kSideW + kPad, sr.T, sr.L - 10, sr.B));
+  }
+
+  // status line: folder / last result on the left, the loaded rig and the store buttons on the right
+  {
+    const IRECT st = statusRect();
+    g.FillRect(kTitle, st);
+    const std::string& cur = m_engine.Settings().rigPath;
+    const size_t sep = cur.find_last_of("\\/");
+    std::string left = !m_note.empty() ? m_note
+        : m_tab == 1 ? std::string("Click a performance to play it. Double-click its name or a slot name to rename it (saved at once).")
+        : sep == std::string::npos ? std::string("(no rig folder -- choose a rig with Rig...)")
+        : cur.substr(0, sep) + "   |   double-click a name to rename";
+    g.DrawText(dim, clip(left, st.W() - 520, 12).c_str(), IRECT(st.L + kPad, st.T, st.R - 480, st.B));
+    const bool can = m_engine.CanStore();
+    const IRECT save(st.R - kPad - 84, st.T + 5, st.R - kPad, st.B - 5), dup(save.L - 8 - 100, save.T, save.L - 8, save.B);
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Far, EVAlign::Middle), clip(m_engine.RigName(), 280, 12).c_str(),
+               IRECT(st.R - 480, st.T, dup.L - 12, st.B));
+    for (const auto& b : {std::make_pair(dup, "Duplicate"), std::make_pair(save, "Save")}) {
+      g.FillRoundRect(can ? kBtn : kBtnOff, b.first, 4.f);
+      g.DrawText(IText(12.f, can ? kText : kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), b.second, b.first);
+    }
+    m_hits.push_back({dup, 5, 0});
+    m_hits.push_back({save, 6, 0});
+  }
+
+  const IRECT lr = listRect();
+  const float hy = lr.T - kColH;
+  g.FillRect(kHead, IRECT(lr.L, hy, lr.R, lr.T));
+  g.FillRect(kLine, IRECT(lr.L, hy, lr.R, hy + 1));
+
+  if (m_tab == 1) {   // ---- Performances: a list like the rig list; a click loads the performance (PERFORM mode, slot 1) ----
     static const char* const kPerfCols[] = {"#", "Name", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5"};
     float hx = lr.L;
     for (int k = 0; k < 7; ++k) {
-      g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), kPerfCols[k], IRECT(hx, hy, hx + lr.W() * kPerfW[k], lr.T).GetHPadded(-6.f));
+      g.DrawText(dim, kPerfCols[k], IRECT(hx, hy, hx + lr.W() * kPerfW[k], lr.T).GetHPadded(-6.f));
       hx += lr.W() * kPerfW[k];
     }
-    g.DrawText(dim, "Click a performance to play it. Double-click its name or a slot name to rename it (saved at once). Import Performance... adds a .kipf / .kperformance file.",
-               IRECT(lr.L, hy - kChipH, lr.R, hy));
     const auto& lib = m_engine.Performances();
     const int pn = visibleRows();
     for (int i = 0; i < pn && m_scroll + i < (int)m_perfRows.size(); ++i) {
@@ -183,14 +364,13 @@ void RigManagerView::Draw(IGraphics& g) {
       const Performance& p = lib.at((size_t)pi);
       const IRECT rr(lr.L, lr.T + i * kRowH, lr.R, lr.T + (i + 1) * kRowH);
       const bool isCur = m_engine.Mode() == 3 && m_engine.PerformanceIndex() == pi;
-      g.FillRect(isCur ? kCur : row == m_sel ? kSel : (row % 2 ? kRowAlt : kBack), rr);
-      if (isCur) g.FillRect(kAccent, IRECT(rr.L, rr.T, rr.L + 3, rr.B));
+      g.FillRect(isCur ? kCur : row == m_sel ? kSel : (row % 2 ? kRowB : kRowA), rr);
       std::string cells[7] = {std::to_string(pi + 1), p.name.empty() ? std::string("(unnamed)") : p.name};
       for (size_t k = 0; k < 5; ++k) cells[2 + k] = p.slots[k].rig.empty() ? std::string() : p.slots[k].name;
       float c0 = lr.L;
       for (int k = 0; k < 7; ++k) {
         const IRECT cell(c0, rr.T, c0 + lr.W() * kPerfW[k], rr.B);
-        g.DrawText(k == 1 ? txt : IText(12.f, isCur ? kText : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), cells[k].c_str(), cell.GetHPadded(-6.f));
+        g.DrawText(txt, clip(cells[k], cell.W() - 12, 13).c_str(), cell.GetHPadded(-6.f));
         c0 = cell.R;
       }
     }
@@ -199,55 +379,25 @@ void RigManagerView::Draw(IGraphics& g) {
                  m_search.empty() ? "No performances (needs the firmware folder's F/factory.db, or Import Performance...)" : "No performance matches the search", lr);
     if ((int)m_perfRows.size() > pn) {
       const float frac = (float)pn / (float)m_perfRows.size(), pos = (float)m_scroll / (float)m_perfRows.size();
-      g.FillRoundRect(IColor(255, 70, 74, 82), IRECT(lr.R - 4, lr.T + pos * lr.H(), lr.R, lr.T + (pos + frac) * lr.H()), 2.f);
+      g.FillRoundRect(IColor(255, 110, 110, 116), IRECT(lr.R - 5, lr.T + pos * lr.H(), lr.R - 1, lr.T + (pos + frac) * lr.H()), 2.f);
     }
-    g.DrawRect(kLine, mRECT);
     return;
   }
 
-  // filter chips (the firmware's filter list, those this browser can evaluate)
-  float x = mRECT.L + kPad;
-  const float cy = mRECT.T + kHeadH + 4;
-  if (const auto* l = fw.listEntries("FilterList"))
-    for (const auto& e : *l) {
-      if (!RackEngine::FilterSupported(e.first)) continue;
-      float w = 0;
-      {
-        IRECT measure;
-        g.MeasureText(centre, e.second.c_str(), measure);
-        w = measure.W() + 22;
-      }
-      const IRECT chip(x, cy, x + w, cy + kChipH - 8);
-      const bool on = m_engine.RigFilter() == e.first;
-      g.FillRoundRect(on ? kAccent : IColor(255, 40, 43, 49), chip, 11.f);
-      g.DrawText(on ? IText(12.f, IColor(255, 20, 20, 20), "Roboto-Regular", EAlign::Center, EVAlign::Middle) : centre,
-                 e.second.c_str(), chip);
-      m_hits.push_back({chip, 0, e.first});
-      x += w + 6;
-    }
-  // sort order label (the device's text)
-  if (const auto* l = fw.listEntries("SortList"))
-    for (const auto& e : *l)
-      if (e.first == m_engine.RigSort())
-        g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Far, EVAlign::Middle), e.second.c_str(),
-                   IRECT(x, cy, mRECT.R - kPad, cy + kChipH - 8));
-
-  // column headers
-  const IRECT lr = listRect();
-  const float hy = lr.T - kColH;
-  g.FillRect(kHead, IRECT(lr.L, hy, lr.R, lr.T));
+  // column headers (a click sorts; the arrow shows the direction)
   float cx = lr.L;
   for (const auto& c : kCols) {
     const IRECT hr(cx, hy, cx + lr.W() * c.w, lr.T);
     std::string label = c.label;
-    if (m_engine.RigSort() / 2 == c.key) label += m_engine.RigSort() % 2 ? "  \xE2\x96\xB2" : "  \xE2\x96\xBC";   // up / down triangle
-    g.DrawText(IText(12.f, m_engine.RigSort() / 2 == c.key ? kAccent : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
-               label.c_str(), hr.GetHPadded(-6.f));
-    m_hits.push_back({hr, 1, c.key});
+    const bool sorted = c.key >= 0 && m_engine.RigSort() / 2 == c.key;
+    if (sorted) label += m_engine.RigSort() % 2 ? "  \xE2\x96\xB2" : "  \xE2\x96\xBC";   // up / down triangle
+    g.DrawText(IText(12.f, sorted ? kAccent : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), label.c_str(), hr.GetHPadded(-6.f));
+    if (c.key >= 0) m_hits.push_back({hr, 1, c.key});
     cx = hr.R;
   }
 
   // rows
+  const std::string& cur = m_engine.Settings().rigPath;
   const int n = visibleRows();
   for (int i = 0; i < n && m_scroll + i < (int)m_rows.size(); ++i) {
     const int row = m_scroll + i;
@@ -255,18 +405,24 @@ void RigManagerView::Draw(IGraphics& g) {
     const auto& r = m_engine.Info(path);
     const IRECT rr(lr.L, lr.T + i * kRowH, lr.R, lr.T + (i + 1) * kRowH);
     const bool isCur = path == cur, isPending = path == m_engine.PendingRig();
-    g.FillRect(isCur ? kCur : row == m_sel ? kSel : (row % 2 ? kRowAlt : kBack), rr);
-    if (isCur) g.FillRect(kAccent, IRECT(rr.L, rr.T, rr.L + 3, rr.B));
-    std::string gain;
-    if (r.gain >= 0) gain = fw.formatValue("Stack/Amp/Gain", r.gain);
-    std::string name = (r.favourite ? "\xE2\x98\x85 " : "") + r.name;   // star
+    g.FillRect(isCur ? kCur : row == m_sel ? kSel : (row % 2 ? kRowB : kRowA), rr);
+    std::string name = r.name;
     if (isPending || (isCur && m_engine.GetStatus() == RackEngine::kWarming)) name += "   (loading)";
-    const std::string cells[] = {name, r.author, r.amp == "/" ? std::string() : r.amp, gain, r.date};
+    const std::string cells[] = {name, r.date, r.author, "", "", r.amp == "/" ? std::string() : r.amp};
     float c0 = lr.L;
-    for (size_t k = 0; k < 5; ++k) {
+    for (size_t k = 0; k < 6; ++k) {
       const IRECT cell(c0, rr.T, c0 + lr.W() * kCols[k].w, rr.B);
-      g.DrawText(k == 0 ? txt : IText(12.f, isCur ? kText : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
-                 cells[k].c_str(), cell.GetHPadded(-6.f));
+      if (k == 3 && r.gain >= 0) {   // ten little bars, as many lit as the gain says
+        const int lit = std::min(10, (int)std::lround(10.0 * r.gain / 16383.0));
+        for (int b = 0; b < 10; ++b) {
+          const float bx = cell.L + 8 + b * 7.f, bh = 3.f + (float)b * 1.1f;
+          g.FillRect(b < lit ? (isCur ? kText : IColor(255, 214, 216, 220)) : IColor(255, 92, 92, 96), IRECT(bx, rr.B - 6 - bh, bx + 5, rr.B - 6));
+        }
+      } else if (k == 4 && r.favourite) {
+        g.DrawText(IText(14.f, kAccent, "Roboto-Regular", EAlign::Near, EVAlign::Middle), "\xE2\x98\x85", cell.GetHPadded(-14.f));   // star
+      } else if (k != 3 && k != 4) {
+        g.DrawText(txt, clip(cells[k], cell.W() - 12, 13).c_str(), cell.GetHPadded(-6.f));
+      }
       c0 = cell.R;
     }
   }
@@ -276,38 +432,43 @@ void RigManagerView::Draw(IGraphics& g) {
   // scroll bar
   if ((int)m_rows.size() > n) {
     const float frac = (float)n / (float)m_rows.size(), pos = (float)m_scroll / (float)m_rows.size();
-    g.FillRoundRect(IColor(255, 70, 74, 82), IRECT(lr.R - 4, lr.T + pos * lr.H(), lr.R, lr.T + (pos + frac) * lr.H()), 2.f);
+    g.FillRoundRect(IColor(255, 110, 110, 116), IRECT(lr.R - 5, lr.T + pos * lr.H(), lr.R - 1, lr.T + (pos + frac) * lr.H()), 2.f);
   }
-  g.DrawRect(kLine, mRECT);
+}
+
+void RigManagerView::save(bool asNew) {   // Save = replace the loaded rig's file, Duplicate = store as a new rig (STORE's two choices)
+  if (!m_engine.CanStore()) { m_note = "nothing to save: load a rig file first"; return; }
+  std::string written;
+  m_note = m_engine.StoreRig(asNew, &written) ? (asNew ? "stored new rig: " : "saved: ") + baseName(written) : "store failed";
+  refresh();
 }
 
 void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
   if (closeRect().Contains(x, y)) { Hide(true); if (m_onClose) m_onClose(); return; }
-  for (int t = 0; t < 2; ++t)
-    if (tabRect(t).Contains(x, y)) {
-      if (m_tab != t) { m_tab = t; m_scroll = 0; m_sel = -1; m_hits.clear(); refresh(); }
-      SetDirty(false);
-      return;
-    }
-  if (importRect().Contains(x, y)) { importFolder(); return; }
-  if (importPerfRect().Contains(x, y)) { importPerformance(); return; }
-  if (searchRect().Contains(x, y)) {
-    m_edit = {};
-    GetUI()->CreateTextEntry(*this, IText(13.f, COLOR_BLACK, "Roboto-Regular", EAlign::Near), searchRect(), m_search.c_str());
-    return;
-  }
-  if (m_tab == 0)
   for (const auto& h : m_hits)
     if (h.r.Contains(x, y)) {
-      if (h.kind == 0) m_engine.SetRigFilter(h.value);
-      else {   // same column: flip direction; another column: ascending (odd code)
-        const int code = m_engine.RigSort() / 2 == h.value ? (m_engine.RigSort() ^ 1) : h.value * 2 + 1;
-        m_engine.SetRigSort(code);
+      switch (h.kind) {
+        case 0: m_engine.SetRigFilter(h.value); if (m_tab != 0) { m_tab = 0; m_scroll = 0; m_sel = -1; } break;
+        case 1: {   // same column: flip direction; another column: ascending (odd code)
+          const int code = m_engine.RigSort() / 2 == h.value ? (m_engine.RigSort() ^ 1) : h.value * 2 + 1;
+          m_engine.SetRigSort(code);
+          break;
+        }
+        case 2: if (m_tab != h.value) { m_tab = h.value; m_scroll = 0; m_sel = -1; } break;
+        case 3: importFolder(); return;
+        case 4: importPerformance(); return;
+        case 5: save(true); break;
+        case 6: save(false); break;
       }
       refresh();
       SetDirty(false);
       return;
     }
+  if (searchRect().Contains(x, y)) {
+    m_edit = {};
+    GetUI()->CreateTextEntry(*this, IText(13.f, COLOR_BLACK, "Roboto-Regular", EAlign::Near), searchRect(), m_search.c_str());
+    return;
+  }
   const IRECT lr = listRect();
   if (lr.Contains(x, y)) {
     if (renameAt(x, y)) return;

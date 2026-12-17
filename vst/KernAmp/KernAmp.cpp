@@ -205,6 +205,8 @@ KernAmp::KernAmp(const InstanceInfo& info)
 
 #if IPLUG_EDITOR
   mMakeGraphicsFunc = [&]() {
+    mDesignH = PLUG_HEIGHT;   // a new editor window always starts as the rack
+    mRigMgrLayout = false;
     return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS, UiScale());
   };
 
@@ -280,7 +282,7 @@ KernAmp::KernAmp(const InstanceInfo& info)
       IText(13.f, IColor(255, 200, 204, 210), nullptr, EAlign::Near)), kCtrlStatus);
 
     // Rig manager: the rig folder as a list over the rack panel (Rig Manager button toggles it)
-    auto* rigMgr = new kernamp::RigManagerView(b.GetFromTop(kernamp::RackPanel::kH), mRack, [this]() { RedrawPanel(); });
+    auto* rigMgr = new kernamp::RigManagerView(b.GetFromTop(kernamp::RackPanel::kH), mRack, [this]() { SetRigMgrLayout(false); RedrawPanel(); });
     pGraphics->AttachControl(rigMgr, kCtrlRigMgr);
     rigMgr->Hide(true);
     // DSP info: firmware / program / engine / registers, over the panel (DSP Info button)
@@ -338,10 +340,44 @@ void KernAmp::ToggleDspInfo()
   if (!g) return;
   auto* v = dynamic_cast<kernamp::DspInfoView*>(g->GetControlWithTag(kCtrlDspInfo));
   if (!v) return;
-  if (auto* rm = g->GetControlWithTag(kCtrlRigMgr)) rm->Hide(true);
+  if (auto* rm = g->GetControlWithTag(kCtrlRigMgr)) { rm->Hide(true); SetRigMgrLayout(false); }
   if (v->IsHidden()) v->Open();
   else v->Hide(true);
   RedrawPanel();
+}
+
+// Rig Manager is a full librarian view (sidebar, table, details, effect chain), so it does not fit the 1400 x 392 panel:
+// opening it makes the window taller, closing it gives the rack size back (owner, 2026-12-17). Only the design height
+// changes (width stays 1400, so the scale is kept; it is lowered if the taller window would not fit the screen). The
+// bottom bar moves down with the new bottom edge, the rack panel is hidden under the view.
+static constexpr int kRigMgrDesignH = 780;
+
+void KernAmp::SetRigMgrLayout(bool open)
+{
+  IGraphics* g = GetUI();
+  if (!g || open == mRigMgrLayout) return;
+  mRigMgrLayout = open;
+  const int oldH = mDesignH, newH = open ? kRigMgrDesignH : PLUG_HEIGHT;
+  float s = g->GetDrawScale();
+  if (open)
+  {
+    mScaleBeforeRigMgr = s;
+    s *= GetScaleForScreen((int)(PLUG_WIDTH * s), (int)(newH * s));
+  }
+  else if (mScaleBeforeRigMgr > 0.f) s = mScaleBeforeRigMgr;
+  else s = UiScale();
+  mDesignH = newH;
+  g->Resize(PLUG_WIDTH, newH, s);
+  const float dy = (float)(newH - oldH);
+  static const int kBarTags[] = {kCtrlLoadUi, kCtrlSegmentsBtn, kCtrlLoadRig, kCtrlRigMgrBtn, kCtrlDspInfoBtn, kCtrlSizeBtn,
+                                 kCtrlSettingsBtn, kCtrlLiveBtn, kCtrlRmLinkBtn, kCtrlFxButtons, kCtrlStatus};
+  for (int tag : kBarTags)
+    if (IControl* c = g->GetControlWithTag(tag)) c->SetTargetAndDrawRECTs(c->GetRECT().GetTranslated(0.f, dy));
+  const float barH = (float)PLUG_HEIGHT - kernamp::RackPanel::kH;
+  if (IControl* p = g->GetControlWithTag(kCtrlPanel)) { p->Hide(open); p->SetDirty(false); }
+  if (IControl* v = g->GetControlWithTag(kCtrlRigMgr))
+    v->SetTargetAndDrawRECTs(IRECT(0.f, 0.f, (float)PLUG_WIDTH, open ? newH - barH : kernamp::RackPanel::kH));
+  g->SetAllControlsDirty();
 }
 
 void KernAmp::ToggleRigManager()
@@ -351,8 +387,8 @@ void KernAmp::ToggleRigManager()
   auto* v = dynamic_cast<kernamp::RigManagerView*>(g->GetControlWithTag(kCtrlRigMgr));
   if (!v) return;
   if (auto* di = g->GetControlWithTag(kCtrlDspInfo)) di->Hide(true);
-  if (v->IsHidden()) v->Open();
-  else v->Hide(true);
+  if (v->IsHidden()) { SetRigMgrLayout(true); v->Open(); }
+  else { v->Hide(true); SetRigMgrLayout(false); }
   RedrawPanel();
 }
 
@@ -507,7 +543,8 @@ void KernAmp::ShowSizeMenu(IControl* caller)
     if (i < 0 || i >= (int)(sizeof kSizes / sizeof kSizes[0])) return;
     mConfig.uiScale = kSizes[i].value;
     kernamp::SaveConfig(mConfig);
-    g->Resize(PLUG_WIDTH, PLUG_HEIGHT, UiScale());
+    mScaleBeforeRigMgr = 0.f;   // an explicit size wins over the one to go back to
+    g->Resize(PLUG_WIDTH, mDesignH, UiScale());
   });
   float x, y;
   caller->GetUI()->GetMouseDownPoint(x, y);
@@ -523,8 +560,8 @@ void KernAmp::OnParentWindowResize(int width, int height)
   IGraphics* g = GetUI();
   if (!g || width <= 0 || height <= 0) return;
   const float pws = g->GetPlatformWindowScale();
-  const float s = std::min(width / (pws * PLUG_WIDTH), height / (pws * PLUG_HEIGHT));
-  g->Resize(PLUG_WIDTH, PLUG_HEIGHT, std::clamp(s, 0.4f, 2.0f), false);
+  const float s = std::min(width / (pws * PLUG_WIDTH), height / (pws * mDesignH));
+  g->Resize(PLUG_WIDTH, mDesignH, std::clamp(s, 0.4f, 2.0f), false);
 }
 
 bool KernAmp::ConstrainEditorResize(int& w, int& h) const
@@ -533,7 +570,7 @@ bool KernAmp::ConstrainEditorResize(int& w, int& h) const
   const int w0 = w, h0 = h;
   const double s = std::clamp((double)w / PLUG_WIDTH, 0.4, 2.0);
   w = (int)std::lround(PLUG_WIDTH * s);
-  h = (int)std::lround(PLUG_HEIGHT * s);
+  h = (int)std::lround(mDesignH * s);
   return w == w0 && h == h0;
 }
 #endif
@@ -1534,7 +1571,7 @@ void KernAmp::RunUiTestStep()
   }
   else if (cmd == "wheel") { in >> x >> y >> d; target->OnMouseWheel(x, y, mod, d); }
   else if (cmd == "wait") { in >> ms; }
-  else if (cmd == "scale") { float f = 1.f; in >> f; g->Resize(PLUG_WIDTH, PLUG_HEIGHT, f); }   // window size (not saved)
+  else if (cmd == "scale") { float f = 1.f; in >> f; g->Resize(PLUG_WIDTH, mDesignH, f); }   // window size (not saved)
   else if (cmd == "waitready")
   {
     // stay on this step until the engine is ready (or 60 s pass)

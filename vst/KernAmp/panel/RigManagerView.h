@@ -9,6 +9,12 @@
 // firmware's lists). Keys: up/down move and load, Esc closes. Shown over the rack panel.
 // "Import Folder..." copies every rig in a chosen folder (and the folders below it) into the rig folder.
 //
+// Look (2026-12-17, owner: "like the real Rig Manager"): the window is taller while it is open (KernAmp::SetRigMgrLayout),
+// laid out like Kemper's Rig Manager: a source tree on the left (All Rigs > Local Library > the filters, All Performances >
+// Local Library, Import buttons), the table in the middle (Name, Date, Author, Gain bars, Favorite, Amp Name; sorted by a click on
+// a header), the details of the selected rig on the right, the loaded rig's effect chain along the bottom and a status line with
+// Duplicate (Store New Rig) and Save (Replace). Only what the plug-in knows is shown: no cabinet name, no Rig Exchange / packs.
+//
 // Threading: UI thread only (it calls RackEngine's UI-side functions).
 #pragma once
 
@@ -43,15 +49,23 @@ class RigManagerView : public iplug::igraphics::IControl {
   iplug::igraphics::IRECT listRect() const;
   iplug::igraphics::IRECT searchRect() const;
   iplug::igraphics::IRECT closeRect() const;
-  iplug::igraphics::IRECT importRect() const;
-  iplug::igraphics::IRECT importPerfRect() const;
+  iplug::igraphics::IRECT sideRect() const;
+  iplug::igraphics::IRECT detailRect() const;
+  iplug::igraphics::IRECT chainRect() const;
+  iplug::igraphics::IRECT statusRect() const;
+  void refreshRigs();
+  void refreshPerfs();
+  void drawSidebar(iplug::igraphics::IGraphics& g);
+  void drawDetails(iplug::igraphics::IGraphics& g);
+  void drawChain(iplug::igraphics::IGraphics& g);
+  void save(bool asNew);
   void importPerformance();
   void importFolder();
   bool renameAt(float x, float y);   // double-click on a name: Rigs = the rig, Performances = the performance or one of its slots
-  iplug::igraphics::IRECT tabRect(int tab) const;
   int rowCount() const { return m_tab == 1 ? (int)m_perfRows.size() : (int)m_rows.size(); }
   void loadPerformance(int row, int slot = 0);
-  std::string m_note;                         // result of the last folder import
+  std::string m_note;                         // result of the last import / save / rename
+  int m_nRigs = 0, m_nPerfs = 0;              // sidebar counts (set by refresh)
 
   RackEngine& m_engine;
   std::function<void()> m_onClose;
@@ -62,7 +76,7 @@ class RigManagerView : public iplug::igraphics::IControl {
   int m_scroll = 0, m_sel = -1;
   std::string m_drawnRig, m_drawnPending;
   int m_drawnStatus = -1;
-  struct Hit { iplug::igraphics::IRECT r; int kind, value; };   // kind 0 filter chip, 1 column header
+  struct Hit { iplug::igraphics::IRECT r; int kind, value; };   // kind 0 filter, 1 column header, 2 source (value = tab), 3 import folder, 4 import performance, 5 duplicate, 6 save
   std::vector<Hit> m_hits;
   // rename: the last click on a list cell (a second one within 400 ms opens a text entry) and what the open entry edits
   std::chrono::steady_clock::time_point m_lastClickAt;
