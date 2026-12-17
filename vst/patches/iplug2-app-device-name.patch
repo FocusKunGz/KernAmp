@@ -1,0 +1,18 @@
+diff --git a/IPlug/APP/IPlugAPP_host.cpp b/IPlug/APP/IPlugAPP_host.cpp
+index 9a356d6..16516c1 100644
+--- a/IPlug/APP/IPlugAPP_host.cpp
++++ b/IPlug/APP/IPlugAPP_host.cpp
+@@ -207,7 +207,12 @@ std::string IPlugAPPHost::GetAudioDeviceName(uint32_t deviceID) const
+ 
+   if (pos != std::string::npos)
+   {
+-    std::string subStr = str.substr(pos + 1);
++    // KernAmp patch (vst/patches/iplug2-app-device-name.patch): CoreAudio names are "Manufacturer: Device", so this used to
++    // return " Device" with a leading space. settings.ini is written with that space but read back trimmed (SWELL's
++    // GetPrivateProfileString strips it), so on the next start the saved name never matched any device: the audio interface
++    // was never "remembered". Skip the blanks so the name survives the round trip.
++    std::size_t first = str.find_first_not_of(" \t", pos + 1);
++    std::string subStr = first == std::string::npos ? std::string() : str.substr(first);
+     return subStr;
+   }
+   else

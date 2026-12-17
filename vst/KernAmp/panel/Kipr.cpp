@@ -89,11 +89,11 @@ std::vector<int> padValues(int nrpnbase, const std::vector<int>& vals, const Fir
   return out;
 }
 
-// Wah Wah (type 1) Manual (unit offset 8): the DSP maps it through a pitch table whose top interval (Y:$400AC) puts the
-// resonance above Nyquist, so from about 15800 up the whole sound disappears (2026-12-17, see AGENTS.md). The value sent to
-// the DSP is limited; the model / file keep the real value. Same limit in tools/kipr2stream.py and RackEngine::queueDsp.
+// Wah Manual (unit offset 8) of the wah types: see IsSqueezedWahType in Kipr.h. The DSP maps it through a pitch table whose top
+// interval (Y:$400AC) puts the resonance above Nyquist (the whole sound disappears from about 15800 up), and the owner finds the
+// useful sweep ends at 3 on the 0..10 knob. Same rule in tools/kipr2stream.py and RackEngine::queueDsp.
 std::vector<int> limitWahManual(std::vector<int> v) {
-  if (v.size() > 8 && v[0] == 1) v[8] = std::min(v[8], kWahManualMax);
+  if (v.size() > 8 && IsSqueezedWahType(v[0])) v[8] = WahManualToDsp(v[8]);
   return v;
 }
 
