@@ -1233,3 +1233,15 @@ imported performance (`loadPerformance`), not just highlight its row.
 - 验证：同一 rig / 噪声，经 `build_stream`（已含缩放），踏板在底：Manual / Range = 16383 / 16383、8192 / 16383、0 / 16383 = −22.1 / −21.9 / −21.7；Manual、Range 最大时踏板 4096 / 10000 / 16383 = −23.6 / −23.5 / −22.1。
   `Kipr.cpp` 和 `RackEngine.cpp`（`-Icore`）`-fsyntax-only` 无错；`kipr2stream.py` 编译通过。
 - 没验证：C++ 流和 Python 流 `cmp`、整个插件构建 / `rack_e2e`、真实踏板（CC 1）、Touch 模式（`PedalMode` 1 在测试里踏板位置不影响输出）、听感、真机对照。
+
+## 2026-12-17 Rig Manager 视图按 Rig Manager 3 手册改成三栏（所有者要求，第 1 阶段）
+
+- **改了什么**（只动 `panel/RigManagerView.{h,cpp}`）：布局改成手册第 15 页的样子：左 **Locations**（190 px：Local Library = 音色列表、Performances = 演出列表，带数量；原来顶部的两个标签换到这里）、
+  中间列表（筛选 chip、列标题、行都不变，只是变窄）、右 **Inspector**（250 px，`drawInspector`：Rig / Amp / File 三段，演出则是 Performance + 5 个 Slot；只读，数据来自 `RackEngine::Info` / `Performances()`）、
+  底部 **Footer**（36 px：`第 n / 共 m` + 音色文件夹 + 上次操作的结果；右边 Import Folder... / Import Performance... 从顶部移到这里）。顶部只剩标题、搜索框、关闭。
+  新键：Home / End（首 / 末项）、Enter（载入选中项）、F2（改名，等同双击名字格）、Ctrl / Cmd + F（搜索）。原有的上下键、双击改名、点击载入、列标题排序、Esc 都没动。
+- **没做（手册有、这里没有）**：Locations 里的文件夹树 / 子文件夹 / Rig Exchange / Rig Packs / PROFILER（USB）；Inspector 里可编辑的 tag、Favorite、星级（`RigInfo::favourite` 只读显示，不知道 Kemper 把收藏 / 星级存在文件哪里，要存的话得用旁路文件）；
+  底部 Editor / Signal Flow；搜索弹窗（按 tag 搜）；列自定义；拖放；Shift+Enter、Del 等其余快捷键；tooltip。这是第 2 / 3 阶段。没有复制 Kemper 的标志或截图，只照手册的区域划分。
+- **怎么检查的**：用 iPlug2 固定版本（5c2df9d）的头文件对 `RigManagerView.cpp` 做了 `g++ -fsyntax-only`（`-DNO_IGRAPHICS_BACKEND` + 一个补 `std::fmodf` 的前置头，那是 iPlug2 在 Linux 下的头问题，和本改动无关）：无错误。
+- **没检查的**：**没有完整构建、没有渲染、没有在宿主 / App 里看过**：列表宽度、字号、Inspector 行距、Footer 文字截断都是按 1400 宽的面板估的，可能要微调；`KernAmp.cpp` 里 `RigManagerView` 的创建 / 尺寸没动，所以假定它仍盖住整个面板（`kH`）。
+  F2 用"伪造一次双击"走原来的 `renameAt`，没试过。界面测试脚本里如有点击 Rig Manager 标签的坐标（`tests/uitest`）可能要更新，这次没有查。

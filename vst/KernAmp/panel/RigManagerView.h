@@ -8,6 +8,8 @@
 // auditioned one after another. Column headers sort, the chips along the top filter (labels from the
 // firmware's lists). Keys: up/down move and load, Esc closes. Shown over the rack panel.
 // "Import Folder..." copies every rig in a chosen folder (and the folders below it) into the rig folder.
+// Layout (2026-12-17, after the Rig Manager 3 manual): Locations | list | Inspector, with a footer bar. Keys also: Home / End,
+// Enter (load), F2 (rename), Ctrl / Cmd + F (find).
 //
 // Threading: UI thread only (it calls RackEngine's UI-side functions).
 #pragma once
@@ -45,6 +47,7 @@ class RigManagerView : public iplug::igraphics::IControl {
   iplug::igraphics::IRECT closeRect() const;
   iplug::igraphics::IRECT importRect() const;
   iplug::igraphics::IRECT importPerfRect() const;
+  void drawInspector(iplug::igraphics::IGraphics& g);   // right-hand details of the selected row
   void importPerformance();
   void importFolder();
   bool renameAt(float x, float y);   // double-click on a name: Rigs = the rig, Performances = the performance or one of its slots
