@@ -327,7 +327,7 @@ cmake --build vst/KernAmp/build --config Release --target KernAmp-vst3
   STORE 键：Replace（旧文件移到 `<音色目录>/Trash`）或 Store New Rig；音色页软键 3 Delete（先确认，移到 Trash）、软键 4
   Store Snapshot（`<音色目录>/Snapshots`）。按键 / 对话框文字从 profiler.bin 按 14.2.1 偏移读取（`ArmDisplay::UiText`）。
   UNDO / REDO 记录面板上的参数改动（同一参数 1.5 s 内的连续改动算一步）。`rack_e2e` 在临时目录里测这些操作，不碰原文件。
-- Rig Manager（`panel/RigManagerView`，底栏按钮打开，盖在面板上）：列出音色目录（与 `BrowseList` 同一筛选 / 排序），可搜索，
+- Rig Manager（**2026-12-17 起外观和窗口大小已被文末“Rig Manager 改成真机样子”取代**；下面是旧的列表式说明，功能仍有效）（`panel/RigManagerView`，底栏按钮打开，盖在面板上）：列出音色目录（与 `BrowseList` 同一筛选 / 排序），可搜索，
   点一行加载，上下键切换，Esc 关闭。UI 测试脚本支持 `rigmgr` / `key up|down|esc`。
 - 其余按键：TYPE 按固件 `ClassicTypes`（96 种）切换效果，新效果用固件声明的参数默认值；COPY / PASTE 以模块的 ProfMIDI unit 为单位
   （音色页 = 整个音色），粘贴是一步 UNDO；LOCK 记下打开模块的参数，换音色后重新写入；STOMPS / STACK / EFFECTS 切换
@@ -1233,3 +1233,18 @@ imported performance (`loadPerformance`), not just highlight its row.
 - 验证：同一 rig / 噪声，经 `build_stream`（已含缩放），踏板在底：Manual / Range = 16383 / 16383、8192 / 16383、0 / 16383 = −22.1 / −21.9 / −21.7；Manual、Range 最大时踏板 4096 / 10000 / 16383 = −23.6 / −23.5 / −22.1。
   `Kipr.cpp` 和 `RackEngine.cpp`（`-Icore`）`-fsyntax-only` 无错；`kipr2stream.py` 编译通过。
 - 没验证：C++ 流和 Python 流 `cmp`、整个插件构建 / `rack_e2e`、真实踏板（CC 1）、Touch 模式（`PedalMode` 1 在测试里踏板位置不影响输出）、听感、真机对照。
+
+## 2026-12-17 Rig Manager 改成真机样子，打开时窗口变高（所有者：像截图里的 Kemper Rig Manager；不用跟 rack 一样大，打开就放大，关掉回到 rack）
+
+- **窗口**（`KernAmp::SetRigMgrLayout`，`kRigMgrDesignH = 780`）：打开 Rig Manager 时设计高度 440 → 780（宽度仍 1400，缩放保持；放不进屏幕时按 `GetScaleForScreen` 缩小），底栏 11 个控件（按 tag 列表）整体下移 `dy`，
+  Rig Manager 的矩形改成 1400 × (780 − 48)，RackPanel `Hide(true)`；关闭（× / Esc / 再按底栏 "Rig Manager" / 打开 DSP Info）则全部还原，缩放回到打开前的值（`mScaleBeforeRigMgr`；中途用 Size 菜单选过大小则用 `UiScale()`）。
+  `mDesignH` 取代了 `ConstrainEditorResize` / `OnParentWindowResize` / Size 菜单 / `scale` 测试命令里的 `PLUG_HEIGHT`；`mMakeGraphicsFunc` 每次新建编辑器窗口都复位成 rack 尺寸。`config.h` 的 `PLUG_MAX_HEIGHT` 改为 780 × 2。
+- **外观**（`panel/RigManagerView.{h,cpp}` 重写，对着所有者给的 Rig Manager 截图）：标题栏（"Rigs (Local Library)" / "Performances (Local Library)"，右上 ×）；左边源列表（All Rigs > Local Library > 固件的筛选项（原来的筛选 chips），
+  All Performances > Local Library，带数量，底部 Import Folder... / Import Performance... 两个按钮；原来的 Rigs / Performances 标签页改成点这里切换）；中间表格（Name / Date / Author / Gain（10 格小柱）/ Favorite（星）/ Amp Name，点列头排序，已加载的行是绿色）+ 右上搜索框；
+  右边详情（选中的 rig：Name / Author / Instrument / Date / Favorite / File，Amp：Name / Gain；演出：名称、位置、5 个槽）；下面是已加载 rig 的效果链（Rig / Input / Stomp A–D / Amp / X / Mod / Delay / Reverb / Output，颜色取模块 LED，关着的划斜线），
+  最下面状态栏：文件夹或最近一次操作的结果、当前 rig 名、**Duplicate**（= STORE 的 Store New Rig）、**Save**（= Replace）。双击改名、搜索、滚轮、上下键、导入、点一行加载这些功能保持原样。
+- **没有的东西**（RigInfo 里没有数据，没有伪造）：Cabinet 列 / 详情里的 Cabinet 段、Rig Exchange、Rig Packs、MyProfiler、Send to Profiler、效果链下面的旋钮面板、Rating。效果链只是显示，点它不会打开页面。
+- **检查了什么**：`RigManagerView.cpp` 用 iPlug2 固定版本（5c2df9d）的头文件 `g++ -fsyntax-only` 通过（Linux 上要加 `-include cmath` 和 `namespace std { using ::fmodf; }` 才能过 iPlug2 自己的头）。
+  `KernAmp.cpp` / `KernAmp.h` **没有编译**（Linux 上过不了 IPlugTimer 的平台检查）：只核对了用到的 iPlug2 接口都存在（`IRECT::GetTranslated`、`IControl::GetRECT`、`SetTargetAndDrawRECTs`、`IGraphics::GetDrawScale`）。
+  **没有**：完整构建、看过实际画面（坐标、字号、颜色都是按截图估的，可能要微调）、在宿主里测窗口放大 / 缩回（VST3 宿主是否接受高度变化、REAPER / Logic 里窗口是否跟着变、`EditorResizeFromUI` 的实际表现）、旧界面测试脚本（`tests/uitest/*.txt` 里点 Rig Manager 的坐标已经变了，没改）。
+- 改动的文件：`KernAmp.{h,cpp}`、`config.h`、`panel/RigManagerView.{h,cpp}`。

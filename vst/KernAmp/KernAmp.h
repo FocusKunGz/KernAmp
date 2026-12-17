@@ -102,6 +102,8 @@ public:
   std::string PerformanceName() const override { return mRack.PerformanceName(); }
   bool RenamePerformance(const std::string& name) override { return mRack.RenamePerformance(name); }
   void ToggleRigManager();
+  // Rig Manager opens as a taller window (kRigMgrDesignH design units high) and the rack size comes back on close
+  void SetRigMgrLayout(bool open);
   void ToggleDspInfo();
   void ImportKaos(const std::string& kaosPath);   // the "Import kaos.bin..." step without the file dialog
   // Uses dir as the DSP segment folder if it holds segment files (saved, engine re-warmed); false = none there.
@@ -145,9 +147,12 @@ private:
   void ShowSizeMenu(IControl* caller);
 #if IPLUG_EDITOR
   void OnParentWindowResize(int width, int height) override;   // host size -> scale of the fixed layout
-  bool ConstrainEditorResize(int& w, int& h) const override;   // keep 1400:440
+  bool ConstrainEditorResize(int& w, int& h) const override;   // keep 1400:mDesignH
 #endif
   IPopupMenu mSizeMenu;
+  int mDesignH = PLUG_HEIGHT;        // design height of the window now: PLUG_HEIGHT (rack), taller while Rig Manager is open (UI thread)
+  bool mRigMgrLayout = false;
+  float mScaleBeforeRigMgr = 0.f;    // draw scale to go back to on close (0 = UiScale())
   // Settings... (2026-12-13): MIDI channel filter, which input is the guitar, and in the standalone app the audio / MIDI
   // device dialog (iPlug2's Preferences). Both values are in config.json (all instances); the atomics are what the
   // audio thread reads.
