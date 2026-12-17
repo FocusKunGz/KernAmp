@@ -256,6 +256,10 @@ bool RackEngine::profileSent(const KiprRig& r) {
 
 void RackEngine::rigChanged() {
   syncLinksToModel();   // SetRig cleared the model's values, the SYSTEM page shows these
+  // The DSP keeps the globals sent so far (Reference Pitch ...) across a rig change, but SetRig cleared the model's copy:
+  // the knob went back to the default and the next turn started from there (2026-12-17). Show what the DSP holds.
+  for (const auto& kv : m_dspWrites)
+    if (kv.first >= 16000) m_panel.Receive(kv.first, kv.second, false);
   if (m_fxPage >= 0) updateFxPage();   // the new rig's effect-button assignments
   // morph: the new rig's targets, the rig's own sound (its stream carries the parameters, not morphed)
   m_morphTarget.clear();

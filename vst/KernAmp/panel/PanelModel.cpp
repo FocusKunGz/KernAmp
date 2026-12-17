@@ -415,7 +415,11 @@ void PanelModel::TurnSoftKnob(int i, double delta) {
     if (steps != 0) SetValue(n, Value(n, semi->center) + steps);
     return;
   }
-  SetValue(n, Value(n) + (int)std::lround(delta * 16383.0));
+  // A value the rig does not carry (device globals such as Reference Pitch) is shown at the firmware default, so the turn
+  // starts there too, not at 0 (the first turn used to jump to the bottom of the range).
+  const ParamFormat* pf = m_fw ? m_fw->paramFormat(m_fw->pathFor(n)) : nullptr;
+  const int base = Value(n, pf ? (pf->def >= 0 ? pf->def : pf->center) : 0);
+  SetValue(n, base + (int)std::lround(delta * 16383.0));
 }
 
 void PanelModel::SetGain(double v01) {

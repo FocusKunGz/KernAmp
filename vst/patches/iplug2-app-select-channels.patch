@@ -1,0 +1,40 @@
+diff --git a/IPlug/APP/IPlugAPP_host.cpp b/IPlug/APP/IPlugAPP_host.cpp
+index 254430c1a..f1f0fa0f5 100644
+--- a/IPlug/APP/IPlugAPP_host.cpp
++++ b/IPlug/APP/IPlugAPP_host.cpp
+@@ -474,7 +474,11 @@ bool IPlugAPPHost::TryToChangeAudio()
+ 
+   if (inputID && outputID)
+   {
+-    return InitAudio(inputID.value(), outputID.value(), mState.mAudioSR, mState.mBufferSize);
++    // KernAmp patch: save the choice as soon as the stream runs (it was only saved when Preferences was closed with OK)
++    const bool ok = InitAudio(inputID.value(), outputID.value(), mState.mAudioSR, mState.mBufferSize);
++    if (ok)
++      UpdateINI();
++    return ok;
+   }
+ 
+   return false;
+@@ -596,14 +600,19 @@ bool IPlugAPPHost::InitAudio(uint32_t inID, uint32_t outID, uint32_t sr, uint32_
+   iParams.deviceId = inID;
+   // KernAmp patch: at most the input channels the device has. Asking a mono input (a MacBook's built-in microphone,
+   // a one-input interface) for two made openStream fail -- silently: no audio, the plug-in never processed a block.
+-  iParams.nChannels = std::min<int>(GetPlug()->MaxNChannels(ERoute::kInput), (int)mDAC->getDeviceInfo(inID).inputChannels);
++  // KernAmp patch: the channel pair chosen in Preferences (in1 / out1 of settings.ini, 1-based) is the first channel of the
++  // stream. It was stored but never used: an interface with more than two inputs / outputs always gave inputs 1-2 / outputs 1-2.
++  const int devIn = (int)mDAC->getDeviceInfo(inID).inputChannels, devOut = (int)mDAC->getDeviceInfo(outID).outputChannels;
++  const int inFirst = devIn > 0 ? std::max(0, std::min<int>((int)mState.mAudioInChanL - 1, devIn - 1)) : 0;
++  iParams.nChannels = std::min<int>(GetPlug()->MaxNChannels(ERoute::kInput), devIn - inFirst);
+   mDeviceInChans = (int)iParams.nChannels;
+   mSilentIn.assign(APP_SIGNAL_VECTOR_SIZE, 0.0);
+-  iParams.firstChannel = 0; // TODO: flexible channel count
++  iParams.firstChannel = inFirst;
+ 
+   oParams.deviceId = outID;
+   oParams.nChannels = GetPlug()->MaxNChannels(ERoute::kOutput); // TODO: flexible channel count
+-  oParams.firstChannel = 0; // TODO: flexible channel count
++  // the plug-in's outputs need all of its channels: start early enough that they fit on the device
++  oParams.firstChannel = std::max(0, std::min<int>((int)mState.mAudioOutChanL - 1, devOut - (int)oParams.nChannels));
+ 
+   mBufferSize = iovs; // mBufferSize may get changed by stream
+ 

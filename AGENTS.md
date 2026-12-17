@@ -1182,3 +1182,21 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **怎么验证的**：`rack_e2e` 整个跑完 248 通过 / 0 失败（固件 14.2.2，rig `2011 More Gain AC20`）。变异检查：把 `firstNumber` 和 `SetMode` 的关页改回旧行为后，新加的两条（参考音高、EQ → PERFORM）确实失败，其余仍通过；已还原。
 - **没验证**：OUTPUT 页那条没做变异检查（它只证明现在页有标题）；`KernAmp.cpp` 里的新调用 `BeginBlock(GetRenderingOffline(), nFrames / GetSampleRate())` 和 `DspInfoView.cpp` 没编译（要 iPlug2）；实时 Dropouts 数字没在 DAW / standalone 里对过。
 - 改动的文件：`panel/RackEngine.{h,cpp}`、`KernAmp.cpp`（一行）、`tests/rack_e2e.cpp`。
+
+## 2026-12-17 Reference Pitch 不记住 / standalone 选声道 + 保存设备 / Wah Manual 最大值静音（所有者报告 4 点）
+
+- **Reference Pitch 切页后回到旧值**：`PanelModel::SetRig` 清空 `m_values`，而 DSP 保留已发出的全局值（≥ 16000，`m_dspWrites`），所以换 rig / 切到 PERFORM 后旋钮显示回到 440.0，
+  再转又从错误的起点开始。现在 `RackEngine::rigChanged()` 把 `m_dspWrites` 里 ≥ 16000 的值用 `PanelModel::Receive(..., false)` 写回模型（不算 rig 修改）；另外 `TurnSoftKnob` 对 rig 里没有的值
+  从固件默认值（`def`，没有则 `center`）开始转，原来从 0 开始（Reference Pitch 第一次转动会跳到 424 Hz）。验证：小 harness（`PanelModel` + 所有者 kaos.bin 的固件数据）：转一下 = 440.3 Hz，
+  `SetRig` 后 440.0，`Receive` 后 440.3；`RackEngine.cpp` / `PanelModel.cpp` `-fsyntax-only` 通过。**没有**：`rack_e2e`、在插件 / App 里实际点。完整重新预热（`Configure`）仍会清掉 `m_dspWrites`，那时回到 rig 文件的值（DSP 也一样）。
+- **standalone 的音频设备**（补丁 `vst/patches/iplug2-app-select-channels.patch`，应用顺序 input-channels → keep-device → select-channels → vector-chunks，四个在固定版本上依次 `git apply` 通过）：
+  (1) Preferences 里选的输入 / 输出声道（`in1` / `out1`）以前只存进 `settings.ini`，`InitAudio` 一直 `firstChannel = 0`，所以多于 2 路的接口只能用 1–2。现在流从选中的声道开始
+  （输入 = min(插件输入, 设备输入 − first)；输出为了放下插件的全部输出，起点会前移）。Preferences 的 L 选项选的是一对（R 固定 = L + 1，iPlug2 的 TEMP 写法），所以选 3 = 声道 3 / 4。
+  (2) 流成功启动后立即 `UpdateINI()`（原来只在 Preferences 用 OK 关闭时才写）。所有者说“重开不记得接口”：我没能确定原因，这是我找到的唯一一处保存时机的缺口，**没有复现**。
+  (3) “拔掉旧接口才弹警告”：那是上次加的 keep-device 补丁的设计（保存的设备不在就不换成默认，保持静音并提示）。没改。
+  **没有编译、没有在 macOS / Windows 上运行。**
+- **Wah Manual 拉到最大没声音**：用所有者的 14.2.2 kaos.bin 导出的固件和 rig（`BM - Mars YM 100 dist`，Stomp D = Wah Wah，Mix 100%，PedalMode Off）在 DSP 里复现：白噪声输入，主输出 RMS
+  Manual 8192 −24.5、14000 −28.7、15000 −37.8、15800 −54.1、15841 −64.8、≥ 15900 −72.7 dBFS（底噪，不再变）；解释器和 JIT 结果相同（所以不是 JIT 问题）。
+  是 15840 附近开始的陡降，没有硬截断：像是滤波中心频率超出可听范围，滤波器通路消失。**这是固件 DSP 程序本身的行为，还是模拟器的错误，我无法判断**（没有真机对照）。**没有改任何东西。**
+  可选的处理：把 Wah 的 Manual 旋钮夹到约 15800（偏离固件），或等真机对照。
+- 测试工具（都在 scratchpad，不在仓库）：改过的 `render.cpp`（打印 slot 2 / 3 的 RMS）、`kipr2stream.build_stream` 打补丁改 Stomp D 的参数。

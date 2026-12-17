@@ -46,6 +46,9 @@ echo "== iPlug2 patches (vst/patches/iplug2-*.patch) =="
 #   iplug2-app-keep-device.patch (2026-12-13): the standalone app replaced a saved audio device that was not found at start (interface
 #   not connected yet) by the system default and overwrote settings.ini with it -- sound out of the built-in speakers, and the
 #   choice lost. Now a saved device that is missing keeps the setting and leaves audio off (with a message).
+#   iplug2-app-select-channels.patch (2026-12-17): Preferences stored the chosen input / output channel pair (in1 / out1) but InitAudio always
+#   opened the stream at firstChannel 0, so an interface with more than 2 inputs / outputs could only use 1-2. Now the stream starts at the chosen
+#   channel. Also saves settings.ini as soon as the stream is running, not only when Preferences is closed with OK.
 #   iplug2-nanovg-mtl-mipmap-nowait.patch (2026-11-20): NanoVG's Metal backend waited for the GPU after generating the
 #   mipmaps of every new texture (~2.3 ms on the UI thread); the panel re-creates its LCD texture on most frames while a
 #   long rig name scrolls. One command queue runs its buffers in order, so later draws see the mipmaps anyway.
