@@ -48,12 +48,15 @@ class RigManagerView : public iplug::igraphics::IControl {
   iplug::igraphics::IRECT importRect() const;
   iplug::igraphics::IRECT importPerfRect() const;
   void drawInspector(iplug::igraphics::IGraphics& g);   // right-hand details of the selected row
+  int starAt(float x0, float w, float x, int cur) const;
+  void setMeta(const std::string& path, bool fav, int stars, const std::string& tags);   // RackEngine::SetRigMeta + redraw
   void importPerformance();
   void importFolder();
   bool renameAt(float x, float y);   // double-click on a name: Rigs = the rig, Performances = the performance or one of its slots
   iplug::igraphics::IRECT tabRect(int tab) const;
   int rowCount() const { return m_tab == 1 ? (int)m_perfRows.size() : (int)m_rows.size(); }
   void loadPerformance(int row, int slot = 0);
+  iplug::igraphics::IRECT m_inspFav, m_inspStars, m_inspTags;   // Inspector hit areas of the selected rig (set by drawInspector)
   std::string m_note;                         // result of the last folder import
 
   RackEngine& m_engine;
@@ -70,7 +73,7 @@ class RigManagerView : public iplug::igraphics::IControl {
   // rename: the last click on a list cell (a second one within 400 ms opens a text entry) and what the open entry edits
   std::chrono::steady_clock::time_point m_lastClickAt;
   int m_lastRow = -1, m_lastCol = -1;
-  struct { int kind = 0; std::string path; int perf = -1, slot = -1; } m_edit;   // kind 0 search, 1 rig file, 2 performance, 3 slot
+  struct { int kind = 0; std::string path; int perf = -1, slot = -1; } m_edit;   // kind 0 search, 1 rig file, 2 performance, 3 slot, 4 tags
 };
 
 }  // namespace kernamp

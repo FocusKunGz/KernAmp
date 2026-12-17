@@ -1245,3 +1245,13 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **怎么检查的**：用 iPlug2 固定版本（5c2df9d）的头文件对 `RigManagerView.cpp` 做了 `g++ -fsyntax-only`（`-DNO_IGRAPHICS_BACKEND` + 一个补 `std::fmodf` 的前置头，那是 iPlug2 在 Linux 下的头问题，和本改动无关）：无错误。
 - **没检查的**：**没有完整构建、没有渲染、没有在宿主 / App 里看过**：列表宽度、字号、Inspector 行距、Footer 文字截断都是按 1400 宽的面板估的，可能要微调；`KernAmp.cpp` 里 `RigManagerView` 的创建 / 尺寸没动，所以假定它仍盖住整个面板（`kH`）。
   F2 用"伪造一次双击"走原来的 `renameAt`，没试过。界面测试脚本里如有点击 Rig Manager 标签的坐标（`tests/uitest`）可能要更新，这次没有查。
+
+## 2026-12-17 Rig Manager 视图第 2 阶段：Favorite / 星级 / Tags + 绿色外观（所有者要求"要像手册里的 UI"）
+
+- **改了什么**：`panel/RackEngine.{h,cpp}`：`SetRigMeta(path, favourite, stars, tags)`，数据存在**音色文件夹里的 `RigMeta.txt`**（每个 rig 一行：文件名 TAB 收藏 0/1 TAB 星级 0..5 TAB tags）。
+  不改 .kipr：不知道 Kemper 把星级 / tags 存在文件的哪里（`Patch/Tag/Favourite` 字符串是已知的，仍然读取，只读：文件里已经是收藏的永远算收藏）。`RigInfo` 多了 `stars` / `tags`，`rigInfo()` 读到后叠加；
+  所以"收藏"筛选 / 排序也认旁路文件里的收藏。写入后清掉该 rig 的 `m_rigInfo` 缓存。`panel/RigManagerView.{h,cpp}`：列表多了 Fav（绿色心形，点击切换）和 Rating（5 颗星，点第 n 颗 = n 星，再点同一颗 = 清零）两列，Gain 画成 10 格柱；
+  Inspector 的 Favorite / My Rating 可点，Tags 点一下弹出文本框；这些点击只改 RigMeta.txt，不载入音色。外观：橙色换成手册截图里的绿色（`kAccent` / `kSel` / `kCur`），Inspector 段标题是深绿条。心 / 星是自己画的矢量（不依赖字体字形）。
+  Name 列前面原来的 "★" 去掉（由 Fav 列取代）。
+- **检查**：两个 .cpp 用 iPlug2 固定版本头文件 `g++ -fsyntax-only` 通过。**没有**：完整构建、渲染、`rack_e2e`（`RigMeta.txt` 的读写没跑过：`metaOf` 解析 / `SetRigMeta` 写出只读过代码）、在 App / 宿主里点过；颜色、尺寸、心 / 星形状是按手册缩小图估的，只能说"接近"，不是逐像素。
+- **已知限制**：只有 Rigs 页有这些（Performances 页没有）；`RigMeta.txt` 按文件名关联，在插件外改名 / 移动 rig 会丢失；Tags 是一整串自由文本，没有手册里的分类 tag（Amp Manufacturer 等）；RM Link 同步（RM 端）看不到这些值。

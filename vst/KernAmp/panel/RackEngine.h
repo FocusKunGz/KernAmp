@@ -133,8 +133,14 @@ class RackEngine {
     std::string name, author, date, amp;
     int gain = -1, category = 0;   // Stack/Amp/Gain, Patch/Category1 (1 guitar, 2 bass, 3 acoustic)
     bool favourite = false;
+    int stars = 0;          // 0..5, from RigMeta.txt (the rig file has no field for it that we know of)
+    std::string tags;       // free text, from RigMeta.txt
   };
   const RigInfo& Info(const std::string& path) const { return rigInfo(path); }
+  // Rig Manager's favourite / rating / tags (2026-12-17): kept in <rig folder>/RigMeta.txt, one line per rig file
+  // (file name, favourite 0/1, stars 0..5, tags; tab separated). The rig file itself is not touched. Returns false if the
+  // sidecar could not be written. A rig that is a favourite in its own file (Patch/Tag/Favourite) stays one.
+  bool SetRigMeta(const std::string& path, bool favourite, int stars, const std::string& tags);
 
   // Rig files (the plugin's equivalent of the device's rig pool, a folder of .kipr / .krig):
   // StoreRig writes the loaded rig with every panel edit since it was loaded -- over the file (the
@@ -532,6 +538,9 @@ class RackEngine {
   const RigInfo& rigInfo(const std::string& path) const;
   void updateBrowseTabs();
   mutable std::map<std::string, RigInfo> m_rigInfo;
+  struct RigMeta { bool fav = false; int stars = 0; std::string tags; };
+  mutable std::map<std::string, std::map<std::string, RigMeta>> m_meta;   // folder -> file name -> meta (RigMeta.txt)
+  std::map<std::string, RigMeta>& metaOf(const std::string& dir) const;
   int m_filter = 0, m_sort = 1;   // all rigs, sorted by name
 
   enum class Dlg { None, ConfirmDelete, StoreChoice, StoreSlot, PickSlot, Notice };

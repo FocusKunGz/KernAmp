@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 using namespace iplug;
 using namespace iplug::igraphics;
@@ -14,15 +15,44 @@ namespace kernamp {
 
 namespace {
 const IColor kBack(250, 18, 19, 21), kHead(255, 30, 32, 36), kRowAlt(255, 24, 25, 28), kLine(255, 52, 55, 61),
-    kText(255, 214, 218, 224), kDim(255, 132, 138, 148), kAccent(255, 255, 165, 0), kSel(255, 46, 52, 62),
-    kCur(255, 70, 52, 18);
+    kText(255, 214, 218, 224), kDim(255, 132, 138, 148), kAccent(255, 126, 190, 152), kSel(255, 40, 56, 48),
+    kCur(255, 52, 96, 70);   // green tone of the Rig Manager 3 screenshots; kCur = the loaded rig (their green row)
 constexpr float kHeadH = 44, kChipH = 30, kColH = 24, kRowH = 22, kPad = 12;
 // Layout after the Rig Manager 3 manual (p. 15): Locations on the left, the list, the Inspector on the right, a footer bar.
 constexpr float kLocW = 190, kInspW = 250, kFootH = 36;
 
 // columns: label, share of the width, sort key (RackEngine sort code / 2)
 struct Col { const char* label; float w; int key; };
-const Col kCols[] = {{"Name", 0.33f, 0}, {"Author", 0.17f, 1}, {"Amp / Cabinet", 0.30f, 3}, {"Gain", 0.07f, 4}, {"Date", 0.13f, 2}};
+// Name, Author, Amp / Cabinet, Gain, Favorite, Rating, Date (key -1: not sortable by the device's sort list)
+const Col kCols[] = {{"Name", 0.27f, 0}, {"Author", 0.14f, 1}, {"Amp / Cabinet", 0.24f, 3}, {"Gain", 0.09f, 4}, {"Fav", 0.05f, -1}, {"Rating", 0.11f, -1}, {"Date", 0.10f, 2}};
+constexpr int kFavCol = 4, kRateCol = 5;
+
+// small vector icons (no glyph needed from the font): the green heart of "Favorite" and the 5-point star of the rating
+void drawHeart(IGraphics& g, const IColor& c, float cx, float cy, float r, bool on) {
+  if (on) {
+    g.FillCircle(c, cx - r * 0.5f, cy - r * 0.25f, r * 0.55f);
+    g.FillCircle(c, cx + r * 0.5f, cy - r * 0.25f, r * 0.55f);
+    g.FillTriangle(c, cx - r * 1.02f, cy - r * 0.05f, cx + r * 1.02f, cy - r * 0.05f, cx, cy + r * 1.0f);
+  } else {
+    g.DrawCircle(c, cx - r * 0.5f, cy - r * 0.25f, r * 0.55f);
+    g.DrawCircle(c, cx + r * 0.5f, cy - r * 0.25f, r * 0.55f);
+    g.DrawLine(c, cx - r * 1.0f, cy + r * 0.05f, cx, cy + r * 1.0f);
+    g.DrawLine(c, cx + r * 1.0f, cy + r * 0.05f, cx, cy + r * 1.0f);
+  }
+}
+void drawStar(IGraphics& g, const IColor& c, float cx, float cy, float r, bool on) {
+  float px[10], py[10];
+  for (int i = 0; i < 10; ++i) {
+    const float a = -1.5707963f + i * 0.6283185f, rr = (i & 1) ? r * 0.42f : r;
+    px[i] = cx + std::cos(a) * rr;
+    py[i] = cy + std::sin(a) * rr;
+  }
+  for (int i = 0; i < 10; ++i) {
+    const int j = (i + 1) % 10;
+    if (on) g.FillTriangle(c, cx, cy, px[i], py[i], px[j], py[j]);
+    else g.DrawLine(c, px[i], py[i], px[j], py[j]);
+  }
+}
 
 const float kPerfW[7] = {0.05f, 0.23f, 0.144f, 0.144f, 0.144f, 0.144f, 0.144f};   // Performances tab: #, name, 5 slots
 
@@ -265,7 +295,7 @@ void RigManagerView::Draw(IGraphics& g) {
     if (m_engine.RigSort() / 2 == c.key) label += m_engine.RigSort() % 2 ? "  \xE2\x96\xB2" : "  \xE2\x96\xBC";   // up / down triangle
     g.DrawText(IText(12.f, m_engine.RigSort() / 2 == c.key ? kAccent : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
                label.c_str(), hr.GetHPadded(-6.f));
-    m_hits.push_back({hr, 1, c.key});
+    if (c.key >= 0) m_hits.push_back({hr, 1, c.key});
     cx = hr.R;
   }
 
@@ -281,14 +311,24 @@ void RigManagerView::Draw(IGraphics& g) {
     if (isCur) g.FillRect(kAccent, IRECT(rr.L, rr.T, rr.L + 3, rr.B));
     std::string gain;
     if (r.gain >= 0) gain = fw.formatValue("Stack/Amp/Gain", r.gain);
-    std::string name = (r.favourite ? "\xE2\x98\x85 " : "") + r.name;   // star
+    std::string name = r.name;
     if (isPending || (isCur && m_engine.GetStatus() == RackEngine::kWarming)) name += "   (loading)";
-    const std::string cells[] = {name, r.author, r.amp == "/" ? std::string() : r.amp, gain, r.date};
+    const std::string cells[] = {name, r.author, r.amp == "/" ? std::string() : r.amp, gain, "", "", r.date};
     float c0 = lr.L;
-    for (size_t k = 0; k < 5; ++k) {
+    for (size_t k = 0; k < 7; ++k) {
       const IRECT cell(c0, rr.T, c0 + lr.W() * kCols[k].w, rr.B);
-      g.DrawText(k == 0 ? txt : IText(12.f, isCur ? kText : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
-                 cells[k].c_str(), cell.GetHPadded(-6.f));
+      if (k == 3 && r.gain >= 0) {   // the gain as a row of bars like the manual's list (10 bars, full range 0..16383)
+        const int lit = std::min(10, (r.gain * 10 + 8191) / 16383);
+        for (int b = 0; b < 10; ++b)
+          g.FillRect(b < lit ? kAccent : IColor(255, 58, 62, 68), IRECT(cell.L + 6 + b * 5, cell.B - 6 - (3 + b * 0.9f), cell.L + 9 + b * 5, cell.B - 6));
+      } else if (k == kFavCol) {
+        drawHeart(g, r.favourite ? kAccent : IColor(255, 70, 74, 82), cell.MW(), cell.MH() - 1, 5.f, r.favourite);
+      } else if (k == kRateCol) {
+        for (int b = 0; b < 5; ++b) drawStar(g, b < r.stars ? kAccent : IColor(255, 70, 74, 82), cell.L + 12 + b * 14, cell.MH(), 5.5f, b < r.stars);
+      } else {
+        g.DrawText(k == 0 ? txt : IText(12.f, isCur ? kText : kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
+                   cells[k].c_str(), cell.GetHPadded(-6.f));
+      }
       c0 = cell.R;
     }
   }
@@ -306,6 +346,7 @@ void RigManagerView::Draw(IGraphics& g) {
 // Inspector (right): the details of the selected row, like the manual's table. Read-only for now: everything shown is read
 // from the rig file (RackEngine::Info) or the performance bank; the manual's editable tags, favourite and rating are not here yet.
 void RigManagerView::drawInspector(IGraphics& g) {
+  m_inspFav = m_inspStars = m_inspTags = IRECT();
   const IRECT r(mRECT.R - kInspW, mRECT.T + kHeadH, mRECT.R, mRECT.B - kFootH);
   g.FillRect(kRowAlt, r);
   g.DrawLine(kLine, r.L, r.T, r.L, r.B);
@@ -316,8 +357,8 @@ void RigManagerView::drawInspector(IGraphics& g) {
   g.DrawText(head, "INSPECTOR", IRECT(r.L + 12, y, r.R, y + 22));
   y += 28;
   auto section = [&](const char* t) {
-    g.FillRect(kHead, IRECT(r.L + 1, y, r.R, y + 20));
-    g.DrawText(IText(12.f, kAccent, "Roboto-Regular", EAlign::Near, EVAlign::Middle), t, IRECT(r.L + 12, y, r.R, y + 20));
+    g.FillRect(IColor(255, 34, 52, 44), IRECT(r.L + 1, y, r.R, y + 20));
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle), t, IRECT(r.L + 12, y, r.R, y + 20));
     y += 22;
   };
   auto line = [&](const char* l, const std::string& v) {
@@ -351,8 +392,21 @@ void RigManagerView::drawInspector(IGraphics& g) {
   line("Name", ri.name);
   line("Author", ri.author);
   line("Instrument", ri.category == 2 ? "Bass" : ri.category == 3 ? "Acoustic" : "Guitar");
-  line("Favorite", ri.favourite ? "Yes" : "No");
   line("Date", ri.date);
+  // the manual's editable tags: Favorite (heart), Rating (5 stars), Tags (free text); saved in RigMeta.txt, click to change
+  g.DrawText(lab, "Favorite", IRECT(r.L + 12, y, r.L + 92, y + 22));
+  m_inspFav = IRECT(r.L + 96, y, r.L + 126, y + 22);
+  drawHeart(g, ri.favourite ? kAccent : IColor(255, 90, 96, 106), m_inspFav.MW(), m_inspFav.MH() - 1, 6.f, ri.favourite);
+  y += 22;
+  g.DrawText(lab, "My Rating", IRECT(r.L + 12, y, r.L + 92, y + 22));
+  m_inspStars = IRECT(r.L + 96, y, r.L + 96 + 5 * 18, y + 22);
+  for (int b = 0; b < 5; ++b) drawStar(g, b < ri.stars ? kAccent : IColor(255, 90, 96, 106), m_inspStars.L + 9 + b * 18, m_inspStars.MH(), 6.5f, b < ri.stars);
+  y += 22;
+  m_inspTags = IRECT(r.L + 96, y, r.R - 8, y + 20);
+  g.DrawText(lab, "Tags", IRECT(r.L + 12, y, r.L + 92, y + 20));
+  g.FillRoundRect(IColor(255, 12, 13, 15), m_inspTags, 3.f);
+  g.DrawText(ri.tags.empty() ? lab : val, ri.tags.empty() ? "click to add..." : ri.tags.c_str(), m_inspTags.GetHPadded(-6.f));
+  y += 24;
   section("Amp");
   line("Name", ri.amp == "/" ? std::string() : ri.amp);
   line("Gain", ri.gain >= 0 ? m_engine.Firmware().formatValue("Stack/Amp/Gain", ri.gain) : std::string());
@@ -387,7 +441,34 @@ void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
       SetDirty(false);
       return;
     }
+  if (m_tab == 0 && m_sel >= 0 && m_sel < (int)m_rows.size()) {   // Inspector: favourite, rating, tags of the selected rig
+    const std::string& path = m_rows[(size_t)m_sel];
+    const auto& ri = m_engine.Info(path);
+    if (m_inspFav.Contains(x, y)) { setMeta(path, !ri.favourite, ri.stars, ri.tags); return; }
+    if (m_inspStars.Contains(x, y)) { setMeta(path, ri.favourite, starAt(m_inspStars.L, 18.f, x, ri.stars), ri.tags); return; }
+    if (m_inspTags.Contains(x, y)) {
+      m_edit = {};
+      m_edit.kind = 4;
+      m_edit.path = path;
+      GetUI()->CreateTextEntry(*this, IText(13.f, COLOR_BLACK, "Roboto-Regular", EAlign::Near), m_inspTags, ri.tags.c_str());
+      return;
+    }
+  }
   const IRECT lr = listRect();
+  if (m_tab == 0 && lr.Contains(x, y)) {   // list: the heart and rating cells act on their own row without loading it
+    const int row = m_scroll + (int)((y - lr.T) / kRowH);
+    float c0 = lr.L;
+    for (int k = 0; k < kFavCol; ++k) c0 += lr.W() * kCols[k].w;
+    const float c1 = c0 + lr.W() * kCols[kFavCol].w, c2 = c1 + lr.W() * kCols[kRateCol].w;
+    if (row >= 0 && row < (int)m_rows.size() && x >= c0 && x < c2) {
+      const std::string& path = m_rows[(size_t)row];
+      const auto& ri = m_engine.Info(path);
+      m_sel = row;
+      if (x < c1) setMeta(path, !ri.favourite, ri.stars, ri.tags);
+      else setMeta(path, ri.favourite, starAt(c1 + 12 - 7, 14.f, x, ri.stars), ri.tags);
+      return;
+    }
+  }
   if (lr.Contains(x, y)) {
     if (renameAt(x, y)) return;
     load(m_scroll + (int)((y - lr.T) / kRowH));
@@ -428,6 +509,18 @@ bool RigManagerView::renameAt(float x, float y) {
   GetUI()->CreateTextEntry(*this, IText(13.f, COLOR_BLACK, "Roboto-Regular", EAlign::Near),
                            IRECT(c0, top, std::max(c1, c0 + 190.f), top + kRowH), cur.c_str());
   return true;
+}
+
+// Star n (1..5) clicked at x, stars `w` px apart starting at x0; clicking the star that is already the rating clears it.
+int RigManagerView::starAt(float x0, float w, float x, int cur) const {
+  const int n = std::max(1, std::min(5, (int)((x - x0) / w) + 1));
+  return n == cur ? 0 : n;
+}
+
+void RigManagerView::setMeta(const std::string& path, bool fav, int stars, const std::string& tags) {
+  if (!m_engine.SetRigMeta(path, fav, stars, tags)) m_note = "could not write RigMeta.txt in the rig folder";
+  refresh();   // the favourites filter may now include / drop the row
+  SetDirty(false);
 }
 
 void RigManagerView::importPerformance() {
@@ -502,6 +595,12 @@ bool RigManagerView::OnKeyDown(float x, float y, const IKeyPress& key) {
 
 void RigManagerView::OnTextEntryCompletion(const char* str, int valIdx) {
   const std::string text = str ? str : "";
+  if (m_edit.kind == 4) {   // tags of a rig (Inspector)
+    const auto& ri = m_engine.Info(m_edit.path);
+    if (str) setMeta(m_edit.path, ri.favourite, ri.stars, text);
+    m_edit = {};
+    return;
+  }
   if (m_edit.kind != 0) {   // a rename
     const int kind = m_edit.kind;
     std::string err;

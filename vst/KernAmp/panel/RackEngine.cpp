@@ -802,6 +802,44 @@ void RackEngine::SetRigSort(int code) {
   updateBrowseTabs();
 }
 
+std::map<std::string, RackEngine::RigMeta>& RackEngine::metaOf(const std::string& dir) const {
+  auto it = m_meta.find(dir);
+  if (it != m_meta.end()) return it->second;
+  auto& m = m_meta[dir];
+  std::ifstream f(dir + "/RigMeta.txt");
+  std::string line;
+  while (std::getline(f, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::vector<std::string> c;
+    size_t a = 0;
+    for (int k = 0; k < 3; ++k) { const size_t t = line.find('\t', a); if (t == std::string::npos) break; c.push_back(line.substr(a, t - a)); a = t + 1; }
+    if (c.size() < 3) continue;
+    RigMeta r;
+    r.fav = c[1] == "1";
+    r.stars = std::max(0, std::min(5, atoi(c[2].c_str())));
+    r.tags = line.substr(a);
+    m[c[0]] = r;
+  }
+  return m;
+}
+
+bool RackEngine::SetRigMeta(const std::string& path, bool favourite, int stars, const std::string& tags) {
+  if (!IsFilePath(path)) return false;
+  const size_t sep = path.find_last_of("\\/");
+  if (sep == std::string::npos) return false;
+  const std::string dir = path.substr(0, sep), file = path.substr(sep + 1);
+  auto& m = metaOf(dir);
+  RigMeta r;
+  r.fav = favourite;
+  r.stars = std::max(0, std::min(5, stars));
+  for (char c : tags) r.tags += (c == '\t' || c == '\n' || c == '\r') ? ' ' : c;
+  if (!r.fav && r.stars == 0 && r.tags.empty()) m.erase(file); else m[file] = r;
+  std::ofstream f(dir + "/RigMeta.txt", std::ios::trunc);
+  for (const auto& kv : m) f << kv.first << '\t' << (kv.second.fav ? 1 : 0) << '\t' << kv.second.stars << '\t' << kv.second.tags << '\n';
+  m_rigInfo.erase(path);
+  return (bool)f;
+}
+
 const RackEngine::RigInfo& RackEngine::rigInfo(const std::string& path) const {
   auto it = m_rigInfo.find(path);
   if (it != m_rigInfo.end()) return it->second;
@@ -827,6 +865,11 @@ const RackEngine::RigInfo& RackEngine::rigInfo(const std::string& path) const {
     int v;
     if (nrpn("Stack/Amp/Gain") >= 0 && rig.value(nrpn("Stack/Amp/Gain"), v)) info.gain = v;
     if (nrpn("Patch/Category1") >= 0 && rig.value(nrpn("Patch/Category1"), v)) info.category = v;
+  }
+  if (IsFilePath(path) && sep != std::string::npos) {   // RigMeta.txt overlay
+    auto& m = metaOf(path.substr(0, sep));
+    const auto mi = m.find(path.substr(sep + 1));
+    if (mi != m.end()) { info.favourite = info.favourite || mi->second.fav; info.stars = mi->second.stars; info.tags = mi->second.tags; }
   }
   return m_rigInfo.emplace(path, std::move(info)).first->second;
 }
