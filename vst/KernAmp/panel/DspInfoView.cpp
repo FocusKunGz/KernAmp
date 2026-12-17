@@ -171,6 +171,10 @@ void DspInfoView::Draw(IGraphics& g) {
     line2("Speed", fmt("%.1f MIPS (emulated)", d.mips));
     const IText lt(12.f, d.load < 0.7 ? kGood : d.load < 1.0 ? kAccent : kBad, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
     line2("DSP load", fmt("%.0f %% of real time", d.load * 100.0), &lt);
+    {   // a block slower than its own audio is a dropout in the host: the glitch the owner hears
+      const IText lt3(12.f, d.overruns ? kBad : kGood, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+      line2("Dropouts", fmt("%llu  (worst block %.0f %%)", (unsigned long long)d.overruns, d.worstBlock * 100.0), &lt3);
+    }
     line2("Rig loaded", d.rigLoadedFrame ? fmt("at frame %llu", (unsigned long long)d.rigLoadedFrame) : std::string("loading..."));
     line2("Idle skips", fmt("%llu", (unsigned long long)d.spinSkips));
     {   // Live mode: the main output handed out early; a mismatch = an early sample that was not final
