@@ -1273,3 +1273,15 @@ imported performance (`loadPerformance`), not just highlight its row.
 - 原因：`<windows.h>` → `rpcndr.h` 有 `#define small char`，第 3 阶段 Editor 里我把一个 `IText` 变量命名为 `small`，Windows（clang-cl）报 "cannot combine with previous 'type-name'"。Linux 的 `-fsyntax-only` 看不出来。
 - 修法：改名 `hintTxt`（`drawEditor`，3 处）。其余标识符里没有 `near / far / hyper / interface` 之类的 Windows 宏。
 - 检查：只做了 grep 核对；**没有重新构建**，等 GitHub Actions 结果。以后在这个目录里不要用 `small / near / far` 当变量名。
+
+## 2026-12-17 glitch 诊断：clip / 重采样器欠载计数（所有者：48 kHz，buffer 32 和 64 都 glitch，输入输出是同一个设备；要求找出原因或模拟）
+
+- **没有找到原因。** 这台容器里没有固件、rig、构建目录，无法运行 DSP，也没法在真实设备上复现；只能读代码。读过的：`KernAmp::ProcessBlock`（standalone 路径）、`iplug2-app-vector-chunks.patch` / `select-channels.patch`
+  后的 `AudioCallback`（切块、指针偏移、`mSilentIn` 大小都对）、`ENTER_PARAMS_MUTEX` 的使用（只在加载工程状态时短暂持有，`OnIdle` 不在锁里）、音频线程里没有分配 / 锁 / 文件读写。
+  **之前对"buffer 32 预算不够"的推测被所有者的"64 也这样"削弱**（64 帧在 48 kHz 是 1.33 ms，大于记录中的最坏块 1.4–1.7 ms 的下限但不是余量很大，所以不能完全排除，也没有证实）。所有者说 +5 dB 不要动（它是 standalone 的固定增益，保留）。
+- **加了什么**（只是计数 / 显示，不改声音）：`RackEngine::NoteAudio`，音频线程每个宿主块调用一次（`ProcessBlock` 里的 `NoteGuard`，所有返回路径都会走，在 `EndBlock` 之前）：
+  输入第 1 路 |x| ≥ 0.99 的样点数（`inClip`）、输出第 1 路 |x| > 1.0 的样点数（`outClip`）、48 kHz 桥的 `Underruns()`、最近 / 最大的块长。DSP Info 多两行：`Clipping / underruns`、`Host block`；
+  状态栏在任何一个计数（含原来的 Dropouts）非 0 时追加 `!! drops N, clip in / out, underruns`，不用打开 DSP Info 就能看到。
+- **怎么判断**（所有者下次 glitch 时看状态栏）：`drops` 增加 = DSP 渲染超时（CPU）→ 做 DSP 独立线程；`clip in` 增加 = 接口增益太大、DSP 输入饱和；`clip out` 增加 = 输出过载（+5 dB 之后）；
+  `underruns` 增加 = 48 kHz 重采样器 FIFO 空（桥的逻辑问题）；全是 0 = 问题在插件之外或 iPlug2 的 app I/O（设备缓冲 / 采样率协商，`Host block` 看实际块长是否是预期的）。
+- **检查**：`RackEngine.cpp`、`DspInfoView.cpp` 用 iPlug2 固定版本头文件 `-fsyntax-only` 通过；`KernAmp.cpp` 本地没法检查（缺平台头），只读了 diff；**没有构建、没有运行、没听过。**

@@ -562,6 +562,14 @@ void RackEngine::EndBlock() {
   m_inBlock.fetch_sub(1, std::memory_order_seq_cst);
 }
 
+void RackEngine::NoteAudio(int nFrames, uint32_t inClip, uint32_t outClip, uint64_t bridgeUnderruns) {
+  m_inClip += inClip;
+  m_outClip += outClip;
+  m_bridgeUnder = bridgeUnderruns;
+  m_lastFrames = nFrames;
+  if (nFrames > m_maxFrames) m_maxFrames = nFrames;
+}
+
 DspConfigInfo RackEngine::GetDspConfig() {
   // jitAfterFrame / instrPerFrame / message gaps: the values verified against the interpreter and by ear
   // (AGENTS.md); spinSkip is the 14.2.x idle loop (the P program is the same in 14.2.1 and 14.2.2)
@@ -589,6 +597,11 @@ void RackEngine::snapshot() {
   d.lookahead = m_core->outputLookahead();
   d.lookaheadMismatches = m_core->lookaheadMismatches();
   d.overruns = m_overruns;
+  d.inClip = m_inClip;
+  d.outClip = m_outClip;
+  d.bridgeUnderruns = m_bridgeUnder;
+  d.lastFrames = m_lastFrames;
+  d.maxFrames = m_maxFrames;
   d.worstBlock = m_worstBlock;
   d.regs = m_core->getRegisters();
   m_infoSeq.fetch_add(1, std::memory_order_acq_rel);   // odd: writing

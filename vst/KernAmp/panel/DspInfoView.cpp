@@ -175,6 +175,12 @@ void DspInfoView::Draw(IGraphics& g) {
       const IText lt3(12.f, d.overruns ? kBad : kGood, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
       line2("Dropouts", fmt("%llu  (worst block %.0f %%)", (unsigned long long)d.overruns, d.worstBlock * 100.0), &lt3);
     }
+    {   // what else can crackle without the CPU being short: a hot level, an empty resampler FIFO, odd block sizes
+      const IText ltc(12.f, (d.inClip || d.outClip || d.bridgeUnderruns) ? kBad : kGood, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+      line2("Clipping / underruns", fmt("in %llu  out %llu  bridge %llu", (unsigned long long)d.inClip, (unsigned long long)d.outClip,
+            (unsigned long long)d.bridgeUnderruns), &ltc);
+      line2("Host block", fmt("%d frames (largest %d)", d.lastFrames, d.maxFrames));
+    }
     line2("Rig loaded", d.rigLoadedFrame ? fmt("at frame %llu", (unsigned long long)d.rigLoadedFrame) : std::string("loading..."));
     line2("Idle skips", fmt("%llu", (unsigned long long)d.spinSkips));
     {   // Live mode: the main output handed out early; a mismatch = an early sample that was not final

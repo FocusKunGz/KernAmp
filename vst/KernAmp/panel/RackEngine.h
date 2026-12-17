@@ -53,6 +53,9 @@ struct DspInfo {
   uint64_t lookaheadMismatches = 0;     // ...frames whose early sample was not what was played (should stay 0)
   uint64_t overruns = 0;                // blocks that took longer to render than the audio they produced (a dropout in the host)
   double worstBlock = 0;                // the slowest block so far, render time / its real time (1.0 = 100 %)
+  uint64_t inClip = 0, outClip = 0;     // host-block samples at / over full scale at the plug-in input (>= 0.99) / output (> 1.0): a hot level crackles with no CPU involved
+  uint64_t bridgeUnderruns = 0;         // 48 kHz path: blocks the resampler FIFO could not fill (should stay 0)
+  int lastFrames = 0, maxFrames = 0;    // host block sizes seen (the standalone app cuts the device buffer into chunks of <= 64)
   KemperCore::Registers regs{};
 };
 
@@ -336,6 +339,9 @@ class RackEngine {
   // budgetSec: the host block's length (nFrames / sample rate), for the Dropouts count; 0 = not measured.
   KemperCore* BeginBlock(bool offline, double budgetSec = 0);
   void EndBlock();
+  // audio thread, once per host block after the output is written: counts of samples at / over full scale and the
+  // 48 kHz bridge's underruns, shown in DSP Info (2026-12-17: a glitch that no counter could tell apart from a CPU dropout)
+  void NoteAudio(int nFrames, uint32_t inClip, uint32_t outClip, uint64_t bridgeUnderruns);
   void DrainWrites(KemperCore& core);
   // changes whenever the engine is torn down: a new engine (possibly at the old one's address) follows
   uint32_t EngineGeneration() const { return m_engineGen.load(std::memory_order_acquire); }
@@ -573,6 +579,8 @@ class RackEngine {
   std::chrono::steady_clock::time_point m_blockStart, m_lastSnap;
   double m_renderSec = 0;
   uint64_t m_overruns = 0;   // audio thread only: blocks over their real time
+  uint64_t m_inClip = 0, m_outClip = 0, m_bridgeUnder = 0;   // audio thread only, see DspInfo
+  int m_lastFrames = 0, m_maxFrames = 0;
   double m_blockBudget = 0;
   double m_worstBlock = 0;
   uint64_t m_snapFrames = 0, m_snapInstr = 0;

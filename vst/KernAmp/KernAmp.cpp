@@ -954,6 +954,13 @@ void KernAmp::UpdateStatusText()
       char perf[64];
       snprintf(perf, sizeof perf, "   |   DSP %.0f%%  %.0f MIPS", d.load * 100.0, d.mips);
       full += perf;
+      if (d.overruns || d.inClip || d.outClip || d.bridgeUnderruns)   // anything that can crackle: read the counts in DSP Info
+      {
+        char w[128];
+        snprintf(w, sizeof w, "   |   !! drops %llu, clip in %llu / out %llu, underruns %llu", (unsigned long long)d.overruns,
+                 (unsigned long long)d.inClip, (unsigned long long)d.outClip, (unsigned long long)d.bridgeUnderruns);
+        full += w;
+      }
       if (d.lookahead)   // Live mode: the DSP's own latency, and whether every early sample was final
         full += d.lookaheadMismatches ? "   |   LIVE (check DSP Info: mismatches)" : "   |   LIVE: DSP latency 2.9 ms";
     }
@@ -1186,6 +1193,13 @@ void KernAmp::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   // on every path (the guard), since teardown waits for in-flight blocks.
   struct BlockGuard { kernamp::RackEngine& r; ~BlockGuard() { r.EndBlock(); } } blockGuard{mRack};
   mRack.FeedInput(nIn > 0 ? inputs[0] : nullptr, nFrames, mHostSampleRate);   // tuner (only while tuning)
+  // level / underrun counters for DSP Info; runs on every return path, after the output is written (before OffGuard's silence)
+  struct NoteGuard { KernAmp& k; sample** i; sample** o; int ni, no, nf; ~NoteGuard() {
+    uint32_t ic = 0, oc = 0;
+    for (int c = 0; c < ni && c < 1; ++c) for (int s = 0; s < nf; ++s) ic += (std::fabs((double)i[c][s]) >= 0.99);
+    for (int c = 0; c < no && c < 1; ++c) for (int s = 0; s < nf; ++s) oc += (std::fabs((double)o[c][s]) > 1.0);
+    k.mRack.NoteAudio(nf, ic, oc, k.mHostRateOn ? k.mHostRate.Underruns() : 0); } }
+    noteGuard{*this, inputs, outputs, nIn, nOut, nFrames};
   // mode knob at OFF: the device is off -- silence (runs before EndBlock: declared after blockGuard)
   struct OffGuard { kernamp::RackEngine& r; sample** o; int nc, nf; ~OffGuard() {
     if (r.Mode() == 0) for (int c = 0; c < nc; ++c) for (int s = 0; s < nf; ++s) o[c][s] = (sample)0; } }
