@@ -640,7 +640,10 @@ void RackEngine::Flush(const Mirror& mirror) {
 
 void RackEngine::queueDsp(int n, int v) {
   for (int base : {6400, 6528, 6656, 6784, 7168})   // wah Manual: see IsSqueezedWahType (Kipr.h)
-    if (n == base + 8 && IsSqueezedWahType(m_panel.Value(base, 0))) v = WahManualToDsp(v);
+    if (IsSqueezedWahType(m_panel.Value(base, 0))) {
+      if (n == base + 8) v = WahManualToDsp(v);
+      else if (n == base + 10) v = WahRangeToDsp(v);
+    }
   m_unsent[n] = v;
   // Profiling/StopStart and Profiling/PostProfiling are commands (start / abort a measurement, refine), not
   // settings: a new engine must not be told to start measuring again. Everything else is a state.

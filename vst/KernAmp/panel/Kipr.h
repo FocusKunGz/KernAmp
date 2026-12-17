@@ -47,6 +47,10 @@ bool ParseKipr(const std::vector<uint8_t>& bytes, KiprRig& rig, std::string& err
 // keep the real 0..16383. Same rule in tools/kipr2stream.py and RackEngine::queueDsp.
 inline bool IsSqueezedWahType(int type) { return type >= 1 && type <= 8; }
 inline int WahManualToDsp(int v) { return (v * 3 + 5) / 10; }
+// Pedal Range (unit offset 10): in Pedal mode with the pedal at the toe, Manual + Range past about 15500 (DSP units) kills the sound
+// (white noise through Wah Wah, Manual 0: range 15000 -21 dB, 15800 -30, 16383 -53; Manual 4915: range 14000 -53). With Manual already
+// capped at 4915 a range top of 10000 keeps the sum under 15000 for every combination (2026-12-17).
+inline int WahRangeToDsp(int v) { return (int)(((long long)v * 10000 + 8191) / 16383); }
 
 std::vector<uint8_t> BuildRigStream(const KiprRig& rig, const FirmwareUi& fw, bool slim = false, int hwModel = 2);
 

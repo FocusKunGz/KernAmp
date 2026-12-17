@@ -1221,3 +1221,15 @@ imported performance (`loadPerformance`), not just highlight its row.
   验证：只读代码得出（`RtAudio.cpp` 1224–1245 的名字拼接、`swell-ini.cpp` 的 `lstrcpyn_trimmed`），7 个补丁在固定版本（5c2df9d）的干净检出上按文件名顺序依次 `git apply` 通过。
   **没有**编译、没有在 macOS 上运行或重启验证。已经被旧版本写坏的 `settings.ini`（默认设备名）要在 Preferences 里重新选一次接口并点 OK；之后的名字没有空格，能读回来。
   Windows 的名字一般没有 `:`，不受影响（没验证）。
+
+## 2026-12-17 wah 的 Pedal Range 拉到最大也会静音（所有者：Wah Wah 踏板范围调到最大声音消失）
+
+- 原因：和 Manual 同一个死区。Pedal 模式（`PedalMode` = 2）下，踏板踩到底时 DSP 用的位置 ≈ Manual + Pedal Range，总和超过约 15500（DSP 单位）声音就没了。
+  白噪声经 Wah Wah（14.2.2，BM - Mars YM 100 dist，Stomp D，slot 2 RMS dBFS，踏板在底）：Manual 0 时 Range 15000 / 15800 / 16383 = −21 / −30 / −53；
+  DSP Manual 4915（旋钮最大）时 Range 14000 就是 −53。**更正**：上一节表里 "Manual 4915 / 14000" 之类的早期测量其实是旋钮值 4915 经缩放后的 1475，不是 4915。
+- 改动：wah 类型 1–8 的 Pedal Range（单元偏移 10）发给 DSP 前 `WahRangeToDsp(v) = v * 10000 / 16383`（`Kipr.h`），用在 `limitWahManual`（rig 流）、`RackEngine::queueDsp`、`tools/kipr2stream.py`。
+  Manual 最大 4915 + Range 最大 10000 < 15000，任意组合都不进死区。模型 / .kipr / STORE 仍是真实 0..16383。类型 9 / 10 / 12、116 不动。
+  **代价**：Manual 较低时旋钮顶部的扫频范围比固件原来的小（Manual 0 本来可到 15000）。
+- 验证：同一 rig / 噪声，经 `build_stream`（已含缩放），踏板在底：Manual / Range = 16383 / 16383、8192 / 16383、0 / 16383 = −22.1 / −21.9 / −21.7；Manual、Range 最大时踏板 4096 / 10000 / 16383 = −23.6 / −23.5 / −22.1。
+  `Kipr.cpp` 和 `RackEngine.cpp`（`-Icore`）`-fsyntax-only` 无错；`kipr2stream.py` 编译通过。
+- 没验证：C++ 流和 Python 流 `cmp`、整个插件构建 / `rack_e2e`、真实踏板（CC 1）、Touch 模式（`PedalMode` 1 在测试里踏板位置不影响输出）、听感、真机对照。

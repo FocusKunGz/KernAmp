@@ -250,6 +250,7 @@ def build_rig_payload(params, blobs, unit_sizes, unit_params):
         vals = _pad(nrpn, params.get(nrpn, []))
         if len(vals) > 8 and 1 <= vals[0] <= 8:   # wah Manual x 3/10: see IsSqueezedWahType in Kipr.h
             vals = list(vals); vals[8] = (vals[8] * 3 + 5) // 10
+            if len(vals) > 10: vals[10] = (vals[10] * 10000 + 8191) // 16383   # Pedal Range: see WahRangeToDsp
         msgs.append(kwire.enc_multi(nrpn, vals))
 
     # 27. closing single 512=7680
