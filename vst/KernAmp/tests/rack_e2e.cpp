@@ -554,6 +554,10 @@ int main(int argc, char** argv) {
           "TYPE back to the original type", std::to_string(t0));
   }
   e.HandleButton(RackButton::Exit);
+  // OUTPUT section (2026-12-17): a page without a signal chain, titled by the firmware's block name
+  e.HandleButton(RackButton::Output);
+  check(!L.home && !L.title.empty() && L.plain, "OUTPUT key opens a plain page with a title", L.title);
+  e.HandleButton(RackButton::Exit);
   e.HandleButton(RackButton::Amp);
 
   // mode knob: TUNER selects the DSP's tuner (which mutes the output itself, TunerMute) and shows the pitch
@@ -568,6 +572,11 @@ int main(int argc, char** argv) {
     check(sent(nSel) == 1 && r.first < -30, "TUNER mode: DSP tuner selected, output muted by the DSP", "rms " + fmtd(r.first) + " dB");
     check(L.mode == 1 && L.tunerValid && L.tunerNote == "A" && L.tunerOctave == 2 && std::fabs(L.tunerCents) < 3,
           "tuner reads a 110 Hz sine as A2", L.tunerNote + std::to_string(L.tunerOctave) + " " + fmtd(L.tunerCents) + " ct, " + fmtd(L.tunerHz) + " Hz");
+    // Reference Pitch (2026-12-17): the firmware text is "A= 440.0 Hz"; a plain atof() read it as 0 and the value never moved
+    const float hz0 = e.Model().TunerReferenceHz();
+    e.HandleKnob(RackKnob::Soft1, +1.0);
+    check(e.Model().TunerReferenceHz() != hz0 && L.tunerRef != "440.0", "tuner: soft knob 1 changes the reference pitch",
+          fmtd(hz0) + " -> " + fmtd(e.Model().TunerReferenceHz()) + " Hz, shown " + L.tunerRef);
     R.input = loop;
     r = act(R, [&] { e.SetMode(2); });
     check(sent(nSel) == 0 && r.first > 30 && L.mode == 2, "BROWSER mode: tuner off, sound back", "rms " + fmtd(r.first) + " dB");
@@ -576,7 +585,11 @@ int main(int argc, char** argv) {
   // mode knob: PERFORM -- performances from the firmware's factory.db (and .kipf files), five slots each
   {
     const std::string rigBefore = e.Settings().rigPath;
+    // an edit page left open must not hold the screen: PERFORM shows its own page (2026-12-17)
+    e.HandleButton(RackButton::Eq);
+    const bool eqOpen = !L.home;
     e.SetMode(3);
+    check(eqOpen && L.home, "EQ page open, then PERFORM: the LCD leaves the edit page");
     if (e.Performances().size() == 0) {
       printf("  [info] no performance library in this firmware folder (F/factory.db); PERFORM not tested\n");
       e.SetMode(2);

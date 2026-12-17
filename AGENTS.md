@@ -1105,3 +1105,80 @@ imported performance (`loadPerformance`), not just highlight its row.
   OUTPUT 灯没动（照片里是绿的，现在仍按原逻辑）。
 - **检查**：`PanelModel` / `LcdRaster` / `RackEngine` / `RackPanel` / `RigManagerView` `-fsyntax-only` 通过；用 harness 渲染了 Stomp A 失真（红）、Mod（蓝）两页对照照片，
   布局和配色接近。**没有**：完整构建、`rack_e2e` / `panel_probe`、宿主里看颜色和 INPUT 灯、真实音频下的灯。
+
+## 2026-12-15 SYSTEM / RIG / QUICK / INPUT / OUTPUT 页按真机照片 / 旋钮值显示 / TAP（所有者给了 Output 页的两张真机照片）
+
+- **名字框**（`LcdRaster::renderPage` 编辑页）：深色框改为 148 px 宽（x 4..152，高 30），左上小字 `OUTPUT Section`、右上 `[Page n/m]`（放不下时去掉 " Section"），下面粗体页名；
+  右边是 254 px 宽的空框（x 159..413，挂锁移到它的右端）。比例按照片量：框 ≈ 屏宽 36 %，右框 ≈ 61 %。所有编辑页（含 stomp 页）都用这个几何；以前是 295 px 深框 + 114 px 右框，页码放在右框里。
+- **无信号链**：`LcdState::plain`（`PanelModel::Rebuild`，INPUT / OUTPUT / RIG / SYSTEM / QUICK）时不画顶部信号链，照片里这几页上面是空的。Stomp / Amp / EQ / Cab / X / Mod / Delay / Reverb 仍画信号链。
+- **页名**：`ViewItem::blockName`（`FirmwareUi` 读 `<block id>`），页名 = 该页第一项所在 block 的 id 首字母大写（"main eq" → Output 页显示 "Main Output EQ"）。**没有块的页保持视图名**（System / Quick / Rig 多数页显示视图名）。
+  **设备自己的页名表在 ARM 程序里（profiler.bin 里能看到 "Output Volumes / Monitor Output EQ / Main Output EQ / Output Filter / Output AddOns"），本次没有解析它**；
+  设备的分页也是按 block 一页，而 `CollectPage` 仍按每 4 个旋钮切页，所以页码（这里 Output 是 n/7，照片是 4/8）和设备不一定一致。
+- **旋钮值显示**：编辑页转软旋钮时，右框显示 `标签 值 [rig 里存的值]` + 横条（`LcdState::popupOrig / popupBar`，`PanelModel::ShowPopup` 加了两个可选参数，`RackEngine::ShowKnobValue` 同；
+  括号里的值 = `LoadedValue` 经 `FormatValue`）。1.5 s 后消失（原有的 popup 定时）。值以 `+` / `-` 开头时横条从中间画（有符号），否则从左。**横条的画法（空心框 + 实心条）和有符号判断是我猜的**，照片里条的颜色分布和 +4.9 对不上（那帧在转动中）。rig 页（home）和前面板旋钮仍是原来的整宽 popup。
+- **TAP**：原因不确定。能确定的一种：插件（非 APP）里 Tempo Sync 开着且宿主给了速度时，TAP 只移动拍点，速度不变（设计如此，见上文 TAP 一节）。`KernAmp::ButtonPressed`：这时按面板 TAP 先把 Tempo Sync 关掉
+  （参数同步给宿主），再走 DSP 的 TAP。要跟宿主就把 Tempo Sync 打开。**APP（standalone）里 TAP 不能用的话，这次没有找到原因**：`rack_e2e` 里同样的 `HandleButton(Tap)`（按下 + 松开在同一个调用里）是通过的；
+  可疑点是按下 / 松开两条 SysEx 在同一个音频块里背靠背送出，真机时序下 DSP 可能漏掉，未验证。
+- **检查**：`PanelModel` / `LcdRaster` / `FirmwareUi` / `RackEngine` `g++ -fsyntax-only` 通过（stb_truetype 用存根）；用 PIL 生成的字形表替代 stb_truetype，加上从所有者的 kaos.bin 解出的 `X/` 资源，
+  在小 harness 里渲染了 Output / Input / Rig / Stomp A 页和值显示，几何与照片相符。**没有**：`KernAmp.cpp` 的语法检查（没有 iPlug2）、完整构建、`rack_e2e`、真机 / 宿主里按 TAP、字体是真正的 PixelOperator 而非存根时的文字宽度（只是近似）。
+- 改动的文件：`panel/FirmwareUi.{h,cpp}`、`panel/PanelModel.{h,cpp}`、`panel/LcdRaster.cpp`、`panel/RackEngine.{h,cpp}`、`KernAmp.cpp`。
+
+## 2026-12-15（更正）值显示的 [..] / standalone 的 TAP（所有者：[xxx] 是转之前的值，+xxx 是新值；TAP 在 standalone 用不了）
+
+- **取代上一节的说法**：popup 括号里的值不是 rig 存的值，而是**这次转动开始前**该旋钮显示的文字（`RackEngine::m_touchOrig`，在软旋钮分支里 `TurnSoftKnob` 之前取 `lcd.knobValue[i]`；
+  popup 还开着且标签相同时保持不变，所以连续转动时括号里一直是起点）。popup 1.5 s 消失后再转，起点重新取。
+- **TAP（standalone）**：面板 TAP 以前在同一个调用里发 `Global/Tap` 1 再 0，两条 SysEx 在同一个音频块里背靠背进 DSP。现在按下发 1，0 留到下一次 `Idle`（`m_tapRelease`，UI 约每几十 ms 一次）
+  再发；下一次按键来得比 Idle 早，就先补上前一次的 0。**这是推测的原因，没有验证**：`rack_e2e` 里同样的背靠背是通过的（该测试每次按键后都调 `Idle`，所以新逻辑下行为相同），
+  但我没有 rig 文件，没法跑它，也没法在真实时序下听 / 量。standalone 里 `SetFollowHostTempo(false)` 已确认，走的是 DSP TAP 路径。
+- **检查**：`RackEngine.cpp` `-fsyntax-only` 通过。没有跑任何东西。
+- 改动的文件：`panel/RackEngine.{h,cpp}`。
+
+## 2026-12-15（更正 2）TAP：插件跟宿主、standalone 自己算（所有者：插件应该固定跟 DAW；standalone 应该能 tap，但不行）
+
+- **撤销**：上一版 `KernAmp::ButtonPressed` 里“跟宿主时按 TAP 先关 Tempo Sync”的改动已删除。插件里 Tempo Sync 开着且宿主给了速度时，TAP 只移动拍点，速度跟 DAW（原设计）。
+- **standalone**：DSP 自己的 TAP（`dspTap`）在 standalone 里不起作用（插件里关了 Sync 后同一条路径是好的，原因没找到；两边的差别只在 APP 的 64 帧分块 / 无宿主，代码里没有 TAP 专属的分支）。
+  现在 APP 构建里 `mRack.SetSoftTap(true)`（`KernAmp::ProcessBlock`，在 `SetFollowHostTempo(false)` 旁），面板 TAP 和 CC 30 走 `RackEngine::tap()`（UI 时钟量间隔，最近 5 次的平均，停顿 > 2 s 重新开始，
+  写 `Patch/Tempo`，和以前跟宿主时的 `tap()` 是同一段）。代价：standalone 里没有 Beat Scanner（本来鼠标按住也不做）。面板 TAP 的“松开留到下一次 Idle”（`m_tapRelease`）保留，只影响走 DSP 的情况（插件）。
+- **没验证**：`RackEngine.cpp` `-fsyntax-only` 通过；`KernAmp.cpp` 没有 iPlug2 无法检查；没有构建、没有在 standalone 里点过。`tap()` 本身是旧代码，`rack_e2e` 的“跟宿主时 TAP”只测了它移动拍点，没测它写速度。
+- 改动的文件：`panel/RackEngine.{h,cpp}`、`KernAmp.cpp`。
+
+## 2026-12-15 TAP：rig 的 Tempo 关着时 TAP 无效（所有者的 rig `MB - 5153 Ch1.kipr`）
+
+- 与所有者给的旧 build（KernAmp-master）对比：TAP 的引擎代码（`dspTap`、`onDspValue`、`ButtonPressed`、`Receive`）逐字相同；iPlug2 的 `vector-chunks` 补丁只在回调长度不是 64 的倍数时有区别，所以不是它。
+- 解析了这个 rig（`PanelModel` 之外的小 harness）：`Patch/Tempo` = 120 bpm，**`Patch/TempoEnable` (514) = Disabled**。Rig 页的 Tempo 旋钮在它关着时是灰的（`ProfilerViews.xml` 里 `enabled="Patch/Tempo Enabled"`）。
+  推测：关着时 DSP 不接受 / 不回报 TAP 的速度（rack_e2e 用的出厂音色是开着的，所以那里通过）。**这是推测，没有在固件上验证**（没有构建环境）。
+- 改动：`RackEngine::enableRigTempo()`：TAP（`dspTap` 按下、`tap()` 跟速度以外的情况）先把 `Patch/TempoEnable` 设成 1（算一次 rig 编辑，会让 rig 显示已修改）。standalone 的软件 TAP 也走这里。
+- 检查：`RackEngine.cpp` `-fsyntax-only` 通过，没有构建、没有运行。
+
+## 2026-12-17 Reference Pitch / PERFORM·BROWSER 页面不切换 / 掉块计数（所有者：input glitch、reference note 不工作、编辑 EQ 后切 PERFORM / BROWSER 页面慢或不变）
+
+- **Reference note（Tuner 的 Reference Pitch）**：根因：`Global/Tuner/MasterTune` 是 `Valuetable:1,9,Hz,A= `，`formatValue` 返回 `"A=  440.9 Hz"`，而 `PanelModel::TunerReferenceHz()` 和 `Rebuild()`
+  对整串用 `atof`，前导 `A` 得 0，于是永远回退 440：屏幕上的 `A= <440.0>` 不动，YIN 检测也一直按 440 算。现在两处都用 `firstNumber()` 取串里第一个数（匿名命名空间，`PanelModel.cpp`）。
+  验证：用从所有者 kaos.bin 导入的 14.2.2 固件跑小 harness，TUNER 模式转软旋钮 1：显示 440.9 / 438.0，`TunerReferenceHz()` 同步（修前代码路径恒为 440）。**没有**在插件里听 / 看调音器对真实音高。
+- **PERFORM / BROWSER 页面不切换**：已复现。打开 EQ（或任何编辑页，`m_open != Count`）后 `SetMode(3)`：`lcd.mode` 变 3，但 `lcd.home` 仍为 0；`LcdRaster` 只在 `L.mode == 3 && L.home` 时画 performance 页，
+  所以屏幕还是 EQ 页（BROWSER 同理，编辑页一直盖着）。修：`PanelModel::SetMode` 切到模式 2 / 3 时关闭打开的模块页（`m_open = Count`，页码 0），包括再次点已选中的模式；从 TUNER 回来（`m_mode == 1`）不关，
+  回到调音器之前的页面。再就是 PERFORM 入口原先走 250 ms debounce（`StepPerformance(0)` → `selectPerf(..., true)`），现在 `RackEngine::SetMode` 里把 `m_pendingAt` 往前拨 1 小时，立即加载
+  （harness：修前 636 ms 音频后才应用，修后 3 ms）。验证：harness（EQ 页 + 软旋钮转 3 秒后 SetMode）修前 `home=0`，修后 `home=1`。**没有**在 UI 里点过。
+  没改的：rig 流本身进 DSP 要 ~0.4–0.7 s（见下面的掉块），这是 DSP 加载时间，不是 UI 延迟。
+- **input glitch（48 kHz / 128）——没有找到根因**。查了什么：
+  1. `HostRateBridge`（147/160 重采样 + FIFO）单测：48k / 96k / 88.2k，块 32–512：`Underruns() == 0`，正弦输出的最大样点间步长等于理想值（没有不连续）。
+  2. 整条链（重采样桥 + 真实固件 DSP，14.2.2，一个出厂 rig，拨弦信号）在 64 / 128 / 480 帧的宿主块下输出 **逐位一致**；44.1k 下 512 / 64 / 128 / 117·118 交替也逐位一致。
+     所以采样路径、块大小切分、`KemperCore::renderBlock` 在稳态下没有问题（`renderBlock` 只有预热阶段会多跑几百帧：输入补 0、输出丢弃，实时和换 rig 时都没出现，量过）。
+  3. 稳态耗时（这台机器）：128 帧块最坏约 46–58 % 预算，拨弦信号 40 秒没有一块超 50 %。**换 rig（PERFORM / 程序切换）时有块超预算**：128 帧块 14 块 > 2.9 ms，最坏 4.8 ms
+     （SHI FIFO 非空时 SPINSKIP 不生效，DSP 空转不能跳过，CPU 约 3–5 倍）。48 kHz/128 的预算是 2.67 ms，所以更容易掉。这是可测的掉块，但**不能解释“弹琴时常常 glitch”**。
+  - 我没有所有者的机器和宿主，所以不能断言原因。**新增诊断**：DSP Info 页 Engine (live) 多一行 `Dropouts`：块渲染耗时 > 它产出的音频时长 的块数，和最慢块 %（`RackEngine::EndBlock` 里量，`DspInfo::overruns / worstBlock`）。
+    下一步：所有者在 48 kHz / 128 下弹琴，看这个数在 glitch 时是否增加。增加 → 是 CPU / 调度（可以考虑把 DSP 放到独立线程并加缓冲）；一直 0 → 在 DSP 之外（宿主 / 声卡 / iPlug2 app 的 I/O），再查那边。
+- **检查了什么**：`PanelModel.cpp`、`RackEngine.cpp` 语法通过；用 clang 编译 dsp56300 + `KemperCore` + 面板 / 固件库（不含 iPlug2 的部分），用所有者的 kaos.bin 导入固件和 363 个出厂 rig，
+  跑了 `dsp_bench`、自写 harness（桥 / 块一致性、模式切换、Reference Pitch）。**没有**：`DspInfoView.cpp` 的编译（要 iPlug2，新增的只是一行 `line2(...)`）、完整 CMake 构建、DAW / standalone 里实机、真机对照。
+- 改动的文件：`panel/PanelModel.cpp`、`panel/RackEngine.{h,cpp}`、`panel/DspInfoView.cpp`。`KemperCore.cpp` 中途加过探针，已还原，没有改。
+
+## 2026-12-17 Dropouts 计数改按宿主块时长量 / rack_e2e 补三条检查（审查 1–3）
+
+- **改了什么**：
+  - `RackEngine::BeginBlock(offline, budgetSec = 0)`：插件传 `nFrames / GetSampleRate()`（宿主块的时长，也就是宿主等的时间）。`EndBlock` 用 耗时 / 这个时长 算比值。
+    离线块（包括里面跑 `warm()` 的第一块）没有期限，不量。去掉了 `m_blockFrame0`（原来按“渲染出的帧数”算，`renderBlock` 超出的帧会把比值压低；离线热身块会白记 1 次掉块、最坏块永远很大）。
+  - `tests/rack_e2e.cpp` 加 3 条：调谐器模式下转 Soft1，参考音高 ≠ 440；开 EQ 页后 `SetMode(3)`，`lcd.home == 1`；开 OUTPUT 页，标题非空且 `lcd.plain`。
+- **为什么**：审查里的 Should fix 1–3。1：离线导出后 DSP Info 会显示假的掉块；2、3：之前 Reference Pitch / 切页的修复只在草稿 harness 里验过，仓库的测试不会在改回去时失败。
+- **怎么验证的**：`rack_e2e` 整个跑完 248 通过 / 0 失败（固件 14.2.2，rig `2011 More Gain AC20`）。变异检查：把 `firstNumber` 和 `SetMode` 的关页改回旧行为后，新加的两条（参考音高、EQ → PERFORM）确实失败，其余仍通过；已还原。
+- **没验证**：OUTPUT 页那条没做变异检查（它只证明现在页有标题）；`KernAmp.cpp` 里的新调用 `BeginBlock(GetRenderingOffline(), nFrames / GetSampleRate())` 和 `DspInfoView.cpp` 没编译（要 iPlug2）；实时 Dropouts 数字没在 DAW / standalone 里对过。
+- 改动的文件：`panel/RackEngine.{h,cpp}`、`KernAmp.cpp`（一行）、`tests/rack_e2e.cpp`。

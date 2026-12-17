@@ -1183,12 +1183,13 @@ void KernAmp::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   // default, so it keeps the rig's tempo.
 #if defined(APP_API)
   mRack.SetFollowHostTempo(false);
+  mRack.SetSoftTap(true);   // standalone: TAP measured by the engine itself (the DSP's own TAP did not work here)
 #else
   mRack.SetFollowHostTempo(GetParam(kTempoSync)->Bool());
   mRack.SetHostTime(GetTempo(), GetPPQPos(), GetTransportIsRunning());
 #endif
   mRack.SetLiveMode(GetParam(kLiveMode)->Bool());   // the setting the next engine warms with
-  KemperCore* core = mRack.BeginBlock(GetRenderingOffline());
+  KemperCore* core = mRack.BeginBlock(GetRenderingOffline(), nFrames / GetSampleRate());
   if (!core)
   {
     for (int c = 0; c < nOut; ++c)

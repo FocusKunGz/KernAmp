@@ -61,6 +61,11 @@ struct LcdState {
   // reverb, volumes, BROWSE): a box over the middle of the page; soft keys still work under it
   bool popup = false;
   std::string popupLabel, popupValue;
+  // a soft knob of an edit page turning: the value shows in the box right of the name box, with the value the rig has
+  // stored in brackets and a bar (popupBar 0..1, -1 = no bar: the full-width popup is used)
+  std::string popupOrig;
+  float popupBar = -1;
+  bool plain = false;              // edit page of INPUT / OUTPUT / RIG / SYSTEM / QUICK: no signal chain over the name box
   // PROFILER mode page (mode 4, RackEngine's Classic Profiling): state in the title box, a side note (Return
   // Level, time), the explanation / result text (may contain '\r' line breaks), soft-button tabs as usual
   bool profiling = false;
@@ -193,7 +198,10 @@ class PanelModel {
   // ---- dialog: replaces the soft-button tabs and the page body until closed ----
   void ShowDialog(const std::string& title, const std::string& text, const std::array<std::string, 4>& buttons);
   void CloseDialog() { m_dialog.open = false; Rebuild(); }
-  void ShowPopup(const std::string& label, const std::string& value) { m_popup = {true, label, value}; Rebuild(); }
+  void ShowPopup(const std::string& label, const std::string& value, const std::string& orig = std::string(), float bar = -1) {
+    m_popup = {true, label, value, orig, bar};
+    Rebuild();
+  }
   void HidePopup() { m_popup.open = false; Rebuild(); }
   bool PopupOpen() const { return m_popup.open; }
   bool DialogOpen() const { return m_dialog.open; }
@@ -253,7 +261,7 @@ class PanelModel {
   std::array<double, 4> m_semitoneAcc{};   // soft-knob movement of a pitch parameter not yet a whole semitone
   const ParamFormat* SemitoneFormat(int nrpn) const;
   ProfilingView m_profiling;
-  struct { bool open = false; std::string label, value; } m_popup;
+  struct { bool open = false; std::string label, value, orig; float bar = -1; } m_popup;
   std::string m_modeMessage;
   struct { bool valid = false; std::string note; int octave = 0; float cents = 0, hz = 0; } m_tuner;
   float m_tunerPhase = 0;

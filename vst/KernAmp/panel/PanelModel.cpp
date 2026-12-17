@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Zamphenom and KernAmp contributors. GPLv3 or later (see LICENSE).
 #include "PanelModel.h"
 
+#include <cctype>
 #include <chrono>
 
 #include <algorithm>
@@ -19,6 +20,18 @@ std::string stompPath(int slot, const char* param) {
   return std::string(kStompNs) + std::to_string(slot) + "/" + param;
 }
 
+// The number inside a displayed value. MasterTune is "Valuetable:1,9,Hz,A= ", so the device text is "A= 440.0 Hz": a
+// plain atof() reads the leading 'A' as 0 (2026-12-17: the Reference Pitch never changed the display or the tuner).
+bool firstNumber(const std::string& s, std::string& token, double& value) {
+  size_t a = 0;
+  while (a < s.size() && !std::isdigit((unsigned char)s[a])) ++a;
+  if (a == s.size()) return false;
+  size_t b = a;
+  while (b < s.size() && (std::isdigit((unsigned char)s[b]) || s[b] == '.')) ++b;
+  token = s.substr(a, b - a);
+  value = std::atof(token.c_str());
+  return true;
+}
 
 }  // namespace
 
@@ -109,6 +122,13 @@ void PanelModel::SetValue(int nrpn, int v) { m_morphShown.erase(nrpn); apply(nrp
 void PanelModel::SetGlobal(int nrpn, int v) { apply(nrpn, v, false, false); }
 
 void PanelModel::SetMode(int mode, const std::string& message) {
+  // The mode knob shows that mode's own screen: an edit page left open (EQ, a stomp ...) is closed, otherwise PERFORM
+  // (drawn only on the home page) and BROWSER kept showing it -- the screen "did not change" (2026-12-17). Also when the
+  // mode that is already on is clicked again. Not when the tuner hands back: the page that was open comes back.
+  if ((mode == 2 || mode == 3) && m_mode != 1) {
+    m_open = Module::Count;
+    m_page = 0;
+  }
   m_mode = mode;
   m_modeMessage = message;
   Rebuild();
@@ -129,7 +149,9 @@ float PanelModel::TunerReferenceHz() const {
   if (!m_fw) return 440.f;
   const int n = m_fw->nrpnFor("Global/Tuner/MasterTune");
   if (n < 0) return 440.f;
-  const double hz = std::atof(m_fw->formatValue("Global/Tuner/MasterTune", ShownValue(n, 8192)).c_str());
+  std::string tok;
+  double hz = 0;
+  if (!firstNumber(m_fw->formatValue("Global/Tuner/MasterTune", ShownValue(n, 8192)), tok, hz)) return 440.f;
   return hz >= 400.0 && hz <= 480.0 ? (float)hz : 440.f;
 }
 
@@ -507,7 +529,28 @@ void PanelModel::Rebuild() {
     int pages = 1;
     CollectPage(knobs, buttons, pages);
     m_page = std::min(m_page, pages - 1);
-    if (pages > 1) L.subtitle = std::to_string(m_page + 1) + "/" + std::to_string(pages);
+    L.subtitle = std::to_string(m_page + 1) + "/" + std::to_string(pages);
+    if (m_open == Module::Input || m_open == Module::Output || m_open == Module::Rig || m_open == Module::System || m_open == Module::Quick) {
+      // as on the device: no signal chain, "OUTPUT Section" small over the page's name in the dark box. The name is the
+      // firmware's <block id> of the page's first item ("main eq" -> "Main EQ"); a page without a block keeps the view's name.
+      L.plain = true;
+      std::string sec = ViewIdFor(m_open);
+      for (auto& ch : sec) ch = (char)std::toupper((unsigned char)ch);
+      L.slotName = sec + " Section";
+      const size_t k0 = (size_t)(m_page * 4);
+      const ViewItem* first = k0 < knobs.size() ? knobs[k0] : k0 < buttons.size() ? buttons[k0] : nullptr;
+      if (first && !first->blockName.empty()) {
+        std::string t;
+        bool up = true;
+        for (char c : first->blockName) {
+          t += up ? (char)std::toupper((unsigned char)c) : c;
+          up = c == ' ' || c == '/';
+        }
+        const size_t eq = t.find(" Eq");
+        if (eq != std::string::npos) t.replace(eq, 3, m_open == Module::Output ? " Output EQ" : " EQ");   // "Main Output EQ" as on the device
+        L.title = t;
+      }
+    }
     L.page = m_page;
     L.pages = pages;
     for (int k = 0; k < 4; ++k) {
@@ -558,10 +601,9 @@ void PanelModel::Rebuild() {
     L.softButtonOn = {{L.tunerMute, L.tunerBubble, false, L.tunerAtVolume0}};
     L.softIcon = {{0, 0, 0, 0}};
     if (nRef >= 0) {
-      std::string r = m_fw->formatValue("Global/Tuner/MasterTune", ShownValue(nRef, 8192));
-      const size_t hz = r.find(" Hz");
-      if (hz != std::string::npos) r.erase(hz);
-      if (!r.empty() && std::atof(r.c_str()) >= 400.0) L.tunerRef = r;
+      std::string r;
+      double hz = 0;
+      if (firstNumber(m_fw->formatValue("Global/Tuner/MasterTune", ShownValue(nRef, 8192)), r, hz) && hz >= 400.0 && hz <= 480.0) L.tunerRef = r;
     }
   }
   if (m_mode == 4) {
@@ -615,6 +657,8 @@ void PanelModel::Rebuild() {
   L.popup = m_popup.open;
   L.popupLabel = m_popup.label;
   L.popupValue = m_popup.value;
+  L.popupOrig = m_popup.orig;
+  L.popupBar = m_popup.bar;
   if (m_dialog.open) {
     L.dialog = true;
     L.dialogTitle = m_dialog.title;

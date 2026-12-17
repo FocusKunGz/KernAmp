@@ -337,9 +337,9 @@ bool FirmwareUi::loadViews(const std::string& path, std::string& err) {
     // walk this view's subtree, tracking the nearest enclosing <block>
     struct Walker {
       View& v; int& blocks;
-      void go(const xml::Node& p, int block) {
+      void go(const xml::Node& p, int block, const std::string& bname = std::string()) {
         for (const auto& c : p.children) {
-          if (c->name == "block") { go(*c, blocks++); continue; }
+          if (c->name == "block") { go(*c, blocks++, c->get("id")); continue; }
           if (c->name == "ref") {
             ViewItem it;
             it.param = c->get("is");
@@ -347,9 +347,10 @@ bool FirmwareUi::loadViews(const std::string& path, std::string& err) {
             it.text = c->get("text");
             it.visible = c->get("visible");
             it.block = block;
+            it.blockName = bname;
             v.items.push_back(std::move(it));
           }
-          if (c->name != "view") go(*c, block);
+          if (c->name != "view") go(*c, block, bname);
         }
       }
     } w{v, blockCounter};
