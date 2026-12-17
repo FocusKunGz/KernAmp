@@ -1285,3 +1285,16 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **怎么判断**（所有者下次 glitch 时看状态栏）：`drops` 增加 = DSP 渲染超时（CPU）→ 做 DSP 独立线程；`clip in` 增加 = 接口增益太大、DSP 输入饱和；`clip out` 增加 = 输出过载（+5 dB 之后）；
   `underruns` 增加 = 48 kHz 重采样器 FIFO 空（桥的逻辑问题）；全是 0 = 问题在插件之外或 iPlug2 的 app I/O（设备缓冲 / 采样率协商，`Host block` 看实际块长是否是预期的）。
 - **检查**：`RackEngine.cpp`、`DspInfoView.cpp` 用 iPlug2 固定版本头文件 `-fsyntax-only` 通过；`KernAmp.cpp` 本地没法检查（缺平台头），只读了 diff；**没有构建、没有运行、没听过。**
+
+### 2026-12-17（补充）用所有者的 kaos.bin 在容器里模拟了 standalone 的 48 kHz 路径
+
+- 所有者发来 14.2.2 的 `kaos.bin`（只放在 scratchpad，**没有入库**）。`kaos_probe --import` 在容器里导出了 18 个段文件 + 363 个出厂 rig。再用一个临时 harness（`sim48.cpp`，不在仓库里；
+  `RackEngine` + `HostRateBridge`，和 `ProcessBlock` 的 48 kHz 路径相同的调用顺序，宿主块 32 / 64 / 128，rig = DR - Pea V 6505 #1，合成的"拨弦"输入）测了：
+  - **声音本身干净**：输入静音时输出 −118 dBFS，没有任何 50 / 100 / 150 Hz 的单频；输入峰值 0 dBFS（最热）时输出峰值 −9 dBFS，没有 clip；桥的 `Underruns()` 一直是 0；输出的最大样点间步长 48 kHz 和 44.1 kHz 同量级（0.09–0.13）。
+  - **CPU（线程 CPU 时间，不含被抢占；容器是 x86 gcc -O2，比所有者的 Mac 慢还是快不知道）**：48 kHz，块 64：p50 23–27 %，p99 40–48 %，p99.9 50–58 %，60 s 里只有 1 个块超过 100 %（177–215 %）；块 128 几乎一样；
+    **块 32：p99 76 %，p99.9 87 %，5 s 内 > 50 % 的块占 13 %，60 s 里 5 个块超 100 %**（DSP 以 64 帧为单位干活，块短时一部分块背着整块的计算）。这台容器自己的忙循环（没有 KernAmp）就有 14 次 > 1.3 ms 的间隙 / 20 s，
+    所以墙钟时间的 > 100 % 大部分是容器噪声（先前用墙钟量到的 7 / 48 个 > 100 % 的块不能用）；用 CPU 时间后，64 帧基本不超预算。
+  - 结论：**在这个模型里 DSP 渲染 + 48 kHz 重采样器不产生 glitch**（块 64 / 128）；所有者的 "64 也 glitch" 没有在这里复现，原因仍然未知。这个 harness 没有的东西：真正的 RtAudio / CoreAudio 设备回调、UI 线程的绘制、真实吉他信号、
+    Mac 的调度。块 32 在 48 kHz 确实接近预算，那个不是 64 也有的问题。
+  - 下一步仍是所有者的机器上看新加的状态栏 / DSP Info 计数（见上一节）。
+- **CI**：2026-12-17 21:05 起 GitHub Actions 的作业都没有启动，原因是账号账单（"recent account payments have failed or your spending limit needs to be increased"），不是代码。所以这次的诊断计数改动 **没有被 CI 编译**（`KernAmp.cpp` 的改动本地也无法检查）。
