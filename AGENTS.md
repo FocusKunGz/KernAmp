@@ -1255,3 +1255,15 @@ imported performance (`loadPerformance`), not just highlight its row.
   Name 列前面原来的 "★" 去掉（由 Fav 列取代）。
 - **检查**：两个 .cpp 用 iPlug2 固定版本头文件 `g++ -fsyntax-only` 通过。**没有**：完整构建、渲染、`rack_e2e`（`RigMeta.txt` 的读写没跑过：`metaOf` 解析 / `SetRigMeta` 写出只读过代码）、在 App / 宿主里点过；颜色、尺寸、心 / 星形状是按手册缩小图估的，只能说"接近"，不是逐像素。
 - **已知限制**：只有 Rigs 页有这些（Performances 页没有）；`RigMeta.txt` 按文件名关联，在插件外改名 / 移动 rig 会丢失；Tags 是一整串自由文本，没有手册里的分类 tag（Amp Manufacturer 等）；RM Link 同步（RM 端）看不到这些值。
+
+## 2026-12-17 Rig Manager 视图第 3 阶段：底部 Editor + Signal Flow（所有者："ต่อไปเลย ขอให้ui เหมือนด้วย"）
+
+- **改了什么**：`panel/RigManagerView.{h,cpp}` 在列表 / Locations 下方（Inspector 左边，高 132 px，`kEditH`）加了 Editor 条：上面一行 Signal Flow（IN、A–D、AMP、EQ、CAB、X、MOD、DLY、REV、OUT；
+  颜色 / 亮灭取 `PanelState::moduleLed`，打开的槽有绿框）；下面是打开的模块：槽名 + 效果名、ON/OFF 按钮、页码 `< n/m >`、该页 4 个旋钮（标签、数值、横条，上下拖动，Shift = 细调）和软键标签。
+  全部经 `RackEngine::HandleButton` / `HandleKnob`（和前面板按键 / 旋钮同一条路径，所以 LCD、UNDO、DSP 写入都跟着）。`RigManagerView` 构造函数多一个 `onEdit` 回调，`KernAmp.cpp` 传
+  `FlushPanelWrites(); RedrawPanel();`（否则写入不会送到音频线程）。键盘：A = Amp、C = Cab、I = Input、O = Output、1–8 = A B C D X MOD DLY REV、Space = 开 / 关（手册的快捷键）；
+  Signal Flow 里 400 ms 内连点同一格 = 开 / 关。Editor 和前面板共用同一个 `PanelModel`：在这里打开的模块，LCD 上也是同一个页。
+- **和手册不同 / 没做**：手册的 Editor 一次显示效果的全部参数；模型一页只有 4 个旋钮，这里用 `< >` 翻页。没有拖动重排槽、Cmd/Ctrl 复制、M（morph）、Morph 的橙 / 蓝点、Duplicate / Store to Profiler 按钮
+  （STORE 仍在前面板）。Editor 只在 Inspector 左侧，不是整个窗口宽。列表因此少了约 6 行高度。
+- **检查**：`RigManagerView.cpp`、`RackEngine.cpp` 用 iPlug2 固定版本头文件 `g++ -fsyntax-only` 通过。**没有**：完整构建、渲染（布局 / 颜色 / 字号是估的）、`rack_e2e`、在 App / 宿主里点过或拖过旋钮；
+  `KernAmp.cpp` 的改动（构造函数多一个参数）没编译（需要 iPlug2 全套 / VST3 SDK）。`tests/uitest` 里若有 Rig Manager 的点击坐标，没有核对。

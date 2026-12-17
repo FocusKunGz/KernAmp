@@ -19,7 +19,7 @@ const IColor kBack(250, 18, 19, 21), kHead(255, 30, 32, 36), kRowAlt(255, 24, 25
     kCur(255, 52, 96, 70);   // green tone of the Rig Manager 3 screenshots; kCur = the loaded rig (their green row)
 constexpr float kHeadH = 44, kChipH = 30, kColH = 24, kRowH = 22, kPad = 12;
 // Layout after the Rig Manager 3 manual (p. 15): Locations on the left, the list, the Inspector on the right, a footer bar.
-constexpr float kLocW = 190, kInspW = 250, kFootH = 36;
+constexpr float kLocW = 190, kInspW = 250, kFootH = 36, kEditH = 132;   // kEditH: the Editor strip above the footer (left of the Inspector)
 
 // columns: label, share of the width, sort key (RackEngine sort code / 2)
 struct Col { const char* label; float w; int key; };
@@ -66,8 +66,9 @@ std::string baseName(const std::string& p) {
 }
 }  // namespace
 
-RigManagerView::RigManagerView(const IRECT& bounds, RackEngine& engine, std::function<void()> onClose)
-    : IControl(bounds), m_engine(engine), m_onClose(std::move(onClose)) {
+RigManagerView::RigManagerView(const IRECT& bounds, RackEngine& engine, std::function<void()> onClose,
+                               std::function<void()> onEdit)
+    : IControl(bounds), m_engine(engine), m_onClose(std::move(onClose)), m_onEdit(std::move(onEdit)) {
   mIgnoreMouse = false;
 }
 
@@ -81,7 +82,7 @@ IRECT RigManagerView::importRect() const { return IRECT(mRECT.R - kPad - 140, mR
 IRECT RigManagerView::importPerfRect() const { const IRECT s = importRect(); return IRECT(s.L - 8 - 160, s.T, s.L - 8, s.B); }
 IRECT RigManagerView::searchRect() const { return IRECT(mRECT.R - kPad - 26 - 12 - 240, mRECT.T + 9, mRECT.R - kPad - 26 - 12, mRECT.T + 35); }
 IRECT RigManagerView::listRect() const {
-  return IRECT(mRECT.L + kLocW + 1, mRECT.T + kHeadH + kChipH + kColH, mRECT.R - kInspW - 1, mRECT.B - kFootH);
+  return IRECT(mRECT.L + kLocW + 1, mRECT.T + kHeadH + kChipH + kColH, mRECT.R - kInspW - 1, mRECT.B - kFootH - kEditH);
 }
 int RigManagerView::visibleRows() const { return std::max(1, (int)(listRect().H() / kRowH)); }
 
@@ -181,7 +182,7 @@ void RigManagerView::Draw(IGraphics& g) {
   g.DrawLine(kText, cr.R - 8, cr.T + 8, cr.L + 8, cr.B - 8, nullptr, 1.5f);
 
   // Locations (left): where the list comes from. Only the two places this plug-in has: the rig folder and the performance bank.
-  const IRECT loc(mRECT.L, mRECT.T + kHeadH, mRECT.L + kLocW, mRECT.B - kFootH);
+  const IRECT loc(mRECT.L, mRECT.T + kHeadH, mRECT.L + kLocW, mRECT.B - kFootH - kEditH);
   g.FillRect(kRowAlt, loc);
   g.DrawLine(kLine, loc.R, loc.T, loc.R, loc.B);
   g.DrawText(IText(11.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), "LOCATIONS", IRECT(loc.L + 12, loc.T + 6, loc.R, loc.T + 28));
@@ -214,6 +215,7 @@ void RigManagerView::Draw(IGraphics& g) {
     g.DrawText(centre, br.L == importRect().L ? "Import Folder..." : "Import Performance...", br);
   }
   drawInspector(g);
+  drawEditor(g);
 
   if (m_tab == 1) {   // ---- Performances tab: a list like the rig list; a click loads the performance (PERFORM mode, slot 1) ----
     const IRECT lr = listRect();
@@ -416,6 +418,7 @@ void RigManagerView::drawInspector(IGraphics& g) {
 
 void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
   if (closeRect().Contains(x, y)) { Hide(true); if (m_onClose) m_onClose(); return; }
+  if (editRect().Contains(x, y) && editorMouseDown(x, y)) return;
   for (int t = 0; t < 2; ++t)
     if (tabRect(t).Contains(x, y)) {
       if (m_tab != t) { m_tab = t; m_scroll = 0; m_sel = -1; m_hits.clear(); refresh(); }
@@ -564,6 +567,123 @@ void RigManagerView::importFolder() {
   SetDirty(false);
 }
 
+// ---- Editor strip (manual p. 15, "Editor" with the Signal Flow): the model's open module on the panel, through the same
+// RackEngine::HandleButton / HandleKnob the front panel's keys use (so UNDO, the LCD and the DSP writes all follow) ----
+IRECT RigManagerView::editRect() const { return IRECT(mRECT.L, mRECT.B - kFootH - kEditH, mRECT.R - kInspW - 1, mRECT.B - kFootH); }
+
+void RigManagerView::pressButton(RackButton b) {
+  m_engine.HandleButton(b);
+  if (m_onEdit) m_onEdit();
+  SetDirty(false);
+}
+
+void RigManagerView::drawEditor(IGraphics& g) {
+  m_edHits.clear();
+  const IRECT r = editRect();
+  g.FillRect(kHead, r);
+  g.DrawLine(kLine, r.L, r.T, r.R, r.T);
+  const PanelModel& pm = m_engine.Model();
+  const PanelState& st = pm.State();
+  const LcdState& L = st.lcd;
+  using B = RackButton;
+  using M = Module;
+  struct Slot { B b; M m; const char* label; };
+  static const Slot kFlow[] = {{B::Input, M::Input, "IN"}, {B::StompA, M::StompA, "A"}, {B::StompB, M::StompB, "B"}, {B::StompC, M::StompC, "C"},
+                               {B::StompD, M::StompD, "D"}, {B::Amp, M::Amp, "AMP"}, {B::Eq, M::Eq, "EQ"}, {B::Cab, M::Cab, "CAB"},
+                               {B::X, M::X, "X"}, {B::Mod, M::Mod, "MOD"}, {B::Delay, M::Delay, "DLY"}, {B::Reverb, M::Reverb, "REV"},
+                               {B::Output, M::Output, "OUT"}};
+  const int nf = (int)(sizeof(kFlow) / sizeof(kFlow[0]));
+  const float cw = (r.W() - 2 * kPad) / (float)nf;
+  const IText flowT(11.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle);
+  const M open = pm.OpenModule();
+  for (int i = 0; i < nf; ++i) {
+    const IRECT cell(r.L + kPad + i * cw + 2, r.T + 6, r.L + kPad + (i + 1) * cw - 2, r.T + 32);
+    const LedState& led = st.moduleLed[(size_t)kFlow[i].m];
+    const IColor tint = led.on ? IColor(255, (led.rgb >> 16) & 255, (led.rgb >> 8) & 255, led.rgb & 255) : IColor(255, 58, 61, 68);
+    g.FillRoundRect(led.on ? IColor(255, tint.R / 3 + 14, tint.G / 3 + 14, tint.B / 3 + 14) : IColor(255, 36, 38, 43), cell, 3.f);
+    g.FillRect(tint, IRECT(cell.L + 4, cell.B - 3, cell.R - 4, cell.B - 1));
+    if (open == kFlow[i].m) g.DrawRoundRect(kAccent, cell, 3.f, nullptr, 1.5f);
+    g.DrawText(flowT, kFlow[i].label, cell);
+    m_edHits.push_back({cell, 0, (int)kFlow[i].b});
+  }
+  const IText head(15.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+  const IText small(11.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+  if (L.home || open == M::Count || L.noFirmware) {
+    g.DrawText(small, "Click a slot above (or press A, C, I, O, 1-8) to edit it here. Space turns the open slot on / off.",
+               IRECT(r.L + kPad, r.T + 40, r.R - kPad, r.B - 6));
+    return;
+  }
+  // title row: slot name + effect, on / off, page -/+
+  g.DrawText(small, L.slotName.c_str(), IRECT(r.L + kPad, r.T + 36, r.L + 160, r.T + 50));
+  g.DrawText(head, L.title.c_str(), IRECT(r.L + kPad, r.T + 48, r.L + 250, r.T + 68));
+  const IRECT onR(r.R - 270, r.T + 40, r.R - 206, r.T + 62), pl(r.R - 190, r.T + 40, r.R - 160, r.T + 62), pr(r.R - 52, r.T + 40, r.R - 22, r.T + 62);
+  if (pm.CanToggleOnOff()) {
+    const bool on = pm.OpenModuleOn();
+    g.FillRoundRect(on ? kCur : IColor(255, 44, 47, 53), onR, 3.f);
+    g.DrawRoundRect(kLine, onR, 3.f);
+    g.DrawText(flowT, on ? "ON" : "OFF", onR);
+    m_edHits.push_back({onR, 4, 0});
+  }
+  if (L.pages > 1) {
+    for (const IRECT& pr2 : {pl, pr}) {
+      g.FillRoundRect(IColor(255, 44, 47, 53), pr2, 3.f);
+      g.DrawText(flowT, pr2.L == pl.L ? "<" : ">", pr2);
+    }
+    g.DrawText(flowT, (std::to_string(L.page + 1) + " / " + std::to_string(L.pages)).c_str(), IRECT(pl.R, pl.T, pr.L, pl.B));
+    m_edHits.push_back({pl, 3, -1});
+    m_edHits.push_back({pr, 3, 1});
+  }
+  // four knobs of the page: label, value, bar (drag up / down; Shift = fine), soft button label under it
+  const float kw = (r.W() - 270 - kPad) / 4.f, ky = r.T + 72;
+  for (int i = 0; i < 4; ++i) {
+    const IRECT cell(r.L + 262 + i * kw, ky - 4, r.L + 262 + (i + 1) * kw - 6, r.B - 4);
+    if (pm.SoftKnobNrpn(i) >= 0 && !L.knobLabel[(size_t)i].empty()) {
+      g.DrawText(IText(11.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), L.knobLabel[(size_t)i].c_str(), IRECT(cell.L, cell.T - 24, cell.R, cell.T - 8));
+      g.DrawText(IText(13.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle), L.knobValue[(size_t)i].c_str(), IRECT(cell.L, cell.T - 10, cell.R, cell.T + 10));
+      const IRECT bar(cell.L, cell.T + 14, cell.R, cell.T + 22);
+      g.FillRoundRect(IColor(255, 12, 13, 15), bar, 3.f);
+      const float v = (float)std::max(0.0, std::min(1.0, pm.SoftKnobValue01(i)));
+      g.FillRoundRect(kAccent, IRECT(bar.L, bar.T, bar.L + std::max(4.f, bar.W() * v), bar.B), 3.f);
+      m_edHits.push_back({IRECT(cell.L, cell.T - 24, cell.R, cell.T + 24), 1, i});
+    }
+    if (!L.softButton[(size_t)i].empty()) {
+      const IRECT sb(cell.L, cell.T + 28, cell.R, cell.T + 48);
+      g.FillRoundRect(IColor(255, 44, 47, 53), sb, 3.f);
+      g.DrawText(IText(11.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), L.softButton[(size_t)i].c_str(), sb);
+      m_edHits.push_back({sb, 2, i});
+    }
+  }
+}
+
+bool RigManagerView::editorMouseDown(float x, float y) {
+  for (const auto& h : m_edHits) {
+    if (!h.r.Contains(x, y)) continue;
+    const auto now = std::chrono::steady_clock::now();
+    if (h.kind == 0) {   // Signal Flow: click opens the slot; a second click within 400 ms switches it on / off (the manual: double-click)
+      const bool twice = m_edClickBtn == h.value && std::chrono::duration_cast<std::chrono::milliseconds>(now - m_edClickAt).count() < 400;
+      m_edClickBtn = h.value;
+      m_edClickAt = now;
+      if (twice) pressButton(RackButton::OnOff);
+      else pressButton((RackButton)h.value);
+    } else if (h.kind == 1) { m_dragKnob = h.value; }
+    else if (h.kind == 2) pressButton((RackButton)((int)RackButton::Soft1 + h.value));
+    else if (h.kind == 3) pressButton(h.value < 0 ? RackButton::PageLeft : RackButton::PageRight);
+    else if (h.kind == 4) pressButton(RackButton::OnOff);
+    return true;
+  }
+  return false;
+}
+
+void RigManagerView::OnMouseDrag(float x, float y, float dX, float dY, const IMouseMod& mod) {
+  if (m_dragKnob < 0) return;
+  const double delta = -(double)dY / (mod.S ? 1200.0 : 200.0);
+  if (delta != 0.0) {
+    m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + m_dragKnob), delta);
+    if (m_onEdit) m_onEdit();
+    SetDirty(false);
+  }
+}
+
 void RigManagerView::OnMouseWheel(float x, float y, const IMouseMod& mod, float d) {
   m_scroll = std::max(0, std::min(m_scroll - (int)std::lround(d * 3), std::max(0, rowCount() - visibleRows())));
   SetDirty(false);
@@ -576,6 +696,16 @@ bool RigManagerView::OnKeyDown(float x, float y, const IKeyPress& key) {
     m_edit = {};
     GetUI()->CreateTextEntry(*this, IText(13.f, COLOR_BLACK, "Roboto-Regular", EAlign::Near), searchRect(), m_search.c_str());
     return true;
+  }
+  if (!key.C && !key.A) {   // Editor shortcuts of the manual: A amp, C cab, I input, O output, 1-8 the effect slots, Space on / off
+    using B = RackButton;
+    static const B kSlots[8] = {B::StompA, B::StompB, B::StompC, B::StompD, B::X, B::Mod, B::Delay, B::Reverb};
+    if (key.VK == kVK_A) { pressButton(B::Amp); return true; }
+    if (key.VK == kVK_C) { pressButton(B::Cab); return true; }
+    if (key.VK == kVK_I) { pressButton(B::Input); return true; }
+    if (key.VK == kVK_O) { pressButton(B::Output); return true; }
+    if (key.VK >= kVK_1 && key.VK <= kVK_8) { pressButton(kSlots[key.VK - kVK_1]); return true; }
+    if (key.VK == kVK_SPACE) { pressButton(B::OnOff); return true; }
   }
   if (key.VK == kVK_HOME && rowCount() > 0) { load(0); return true; }
   if (key.VK == kVK_END && rowCount() > 0) { load(rowCount() - 1); return true; }

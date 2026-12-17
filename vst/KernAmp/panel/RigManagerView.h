@@ -27,11 +27,14 @@ namespace kernamp {
 
 class RigManagerView : public iplug::igraphics::IControl {
  public:
-  RigManagerView(const iplug::igraphics::IRECT& bounds, RackEngine& engine, std::function<void()> onClose);
+  RigManagerView(const iplug::igraphics::IRECT& bounds, RackEngine& engine, std::function<void()> onClose,
+                 std::function<void()> onEdit = nullptr);   // onEdit: after an editor action (the plugin sends the panel's DSP writes)
 
   void Open();    // refreshes the list and shows the view
   void Draw(iplug::igraphics::IGraphics& g) override;
   void OnMouseDown(float x, float y, const iplug::igraphics::IMouseMod& mod) override;
+  void OnMouseDrag(float x, float y, float dX, float dY, const iplug::igraphics::IMouseMod& mod) override;
+  void OnMouseUp(float x, float y, const iplug::igraphics::IMouseMod& mod) override { m_dragKnob = -1; }
   void OnMouseWheel(float x, float y, const iplug::igraphics::IMouseMod& mod, float d) override;
   bool OnKeyDown(float x, float y, const iplug::IKeyPress& key) override;
   void OnTextEntryCompletion(const char* str, int valIdx) override;
@@ -50,6 +53,10 @@ class RigManagerView : public iplug::igraphics::IControl {
   void drawInspector(iplug::igraphics::IGraphics& g);   // right-hand details of the selected row
   int starAt(float x0, float w, float x, int cur) const;
   void setMeta(const std::string& path, bool fav, int stars, const std::string& tags);   // RackEngine::SetRigMeta + redraw
+  void drawEditor(iplug::igraphics::IGraphics& g);      // bottom strip: Signal Flow + the open module's four knobs (Editor, manual p. 15)
+  iplug::igraphics::IRECT editRect() const;
+  bool editorMouseDown(float x, float y);
+  void pressButton(RackButton b);   // HandleButton + onEdit
   void importPerformance();
   void importFolder();
   bool renameAt(float x, float y);   // double-click on a name: Rigs = the rig, Performances = the performance or one of its slots
@@ -60,7 +67,12 @@ class RigManagerView : public iplug::igraphics::IControl {
   std::string m_note;                         // result of the last folder import
 
   RackEngine& m_engine;
-  std::function<void()> m_onClose;
+  std::function<void()> m_onClose, m_onEdit;
+  struct EdHit { iplug::igraphics::IRECT r; int kind, value; };   // kind 0 module button (value = RackButton), 1 knob, 2 soft button, 3 page -/+, 4 on/off
+  std::vector<EdHit> m_edHits;
+  int m_dragKnob = -1;
+  std::chrono::steady_clock::time_point m_edClickAt;
+  int m_edClickBtn = -1;
   int m_tab = 0;                              // 0 = Rigs, 1 = Performances (the same list the PERFORM mode walks)
   std::vector<int> m_perfRows;                // Performances tab: indices into RackEngine::Performances(), empty ones left out
   std::vector<std::string> m_rows;            // rig paths, in display order

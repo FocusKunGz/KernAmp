@@ -280,7 +280,8 @@ KernAmp::KernAmp(const InstanceInfo& info)
       IText(13.f, IColor(255, 200, 204, 210), nullptr, EAlign::Near)), kCtrlStatus);
 
     // Rig manager: the rig folder as a list over the rack panel (Rig Manager button toggles it)
-    auto* rigMgr = new kernamp::RigManagerView(b.GetFromTop(kernamp::RackPanel::kH), mRack, [this]() { RedrawPanel(); });
+    auto* rigMgr = new kernamp::RigManagerView(b.GetFromTop(kernamp::RackPanel::kH), mRack, [this]() { RedrawPanel(); },
+                                                    [this]() { FlushPanelWrites(); RedrawPanel(); });
     pGraphics->AttachControl(rigMgr, kCtrlRigMgr);
     rigMgr->Hide(true);
     // DSP info: firmware / program / engine / registers, over the panel (DSP Info button)
