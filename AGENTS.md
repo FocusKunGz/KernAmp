@@ -1267,3 +1267,9 @@ imported performance (`loadPerformance`), not just highlight its row.
   （STORE 仍在前面板）。Editor 只在 Inspector 左侧，不是整个窗口宽。列表因此少了约 6 行高度。
 - **检查**：`RigManagerView.cpp`、`RackEngine.cpp` 用 iPlug2 固定版本头文件 `g++ -fsyntax-only` 通过。**没有**：完整构建、渲染（布局 / 颜色 / 字号是估的）、`rack_e2e`、在 App / 宿主里点过或拖过旋钮；
   `KernAmp.cpp` 的改动（构造函数多一个参数）没编译（需要 iPlug2 全套 / VST3 SDK）。`tests/uitest` 里若有 Rig Manager 的点击坐标，没有核对。
+
+## 2026-12-17 修复：Windows 构建失败（RigManagerView.cpp 的变量名 `small`）
+
+- 原因：`<windows.h>` → `rpcndr.h` 有 `#define small char`，第 3 阶段 Editor 里我把一个 `IText` 变量命名为 `small`，Windows（clang-cl）报 "cannot combine with previous 'type-name'"。Linux 的 `-fsyntax-only` 看不出来。
+- 修法：改名 `hintTxt`（`drawEditor`，3 处）。其余标识符里没有 `near / far / hyper / interface` 之类的 Windows 宏。
+- 检查：只做了 grep 核对；**没有重新构建**，等 GitHub Actions 结果。以后在这个目录里不要用 `small / near / far` 当变量名。

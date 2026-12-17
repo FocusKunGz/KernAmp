@@ -607,14 +607,14 @@ void RigManagerView::drawEditor(IGraphics& g) {
     m_edHits.push_back({cell, 0, (int)kFlow[i].b});
   }
   const IText head(15.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
-  const IText small(11.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+  const IText hintTxt(11.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
   if (L.home || open == M::Count || L.noFirmware) {
-    g.DrawText(small, "Click a slot above (or press A, C, I, O, 1-8) to edit it here. Space turns the open slot on / off.",
+    g.DrawText(hintTxt, "Click a slot above (or press A, C, I, O, 1-8) to edit it here. Space turns the open slot on / off.",
                IRECT(r.L + kPad, r.T + 40, r.R - kPad, r.B - 6));
     return;
   }
   // title row: slot name + effect, on / off, page -/+
-  g.DrawText(small, L.slotName.c_str(), IRECT(r.L + kPad, r.T + 36, r.L + 160, r.T + 50));
+  g.DrawText(hintTxt, L.slotName.c_str(), IRECT(r.L + kPad, r.T + 36, r.L + 160, r.T + 50));
   g.DrawText(head, L.title.c_str(), IRECT(r.L + kPad, r.T + 48, r.L + 250, r.T + 68));
   const IRECT onR(r.R - 270, r.T + 40, r.R - 206, r.T + 62), pl(r.R - 190, r.T + 40, r.R - 160, r.T + 62), pr(r.R - 52, r.T + 40, r.R - 22, r.T + 62);
   if (pm.CanToggleOnOff()) {
