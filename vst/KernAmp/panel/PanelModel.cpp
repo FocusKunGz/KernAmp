@@ -88,7 +88,11 @@ double nowSec() {
 const ParamFormat* PanelModel::SemitoneFormat(int nrpn) const {
   if (!m_fw || nrpn < 0) return nullptr;
   const ParamFormat* f = m_fw->paramFormat(m_fw->pathFor(nrpn));
-  if (f && f->max > f->min && f->max - f->min < 16383 && f->display.compare(0, 6, "Scale:") == 0) return f;
+  if (!f || f->max <= f->min || f->max - f->min >= 16383) return nullptr;
+  if (f->display.compare(0, 6, "Scale:") == 0) return f;
+  // also stepped: value-list parameters and the note-value twins of a time knob (Tempo Sync on): the knob turns one note value at a time
+  const std::string p = m_fw->pathFor(nrpn);
+  if ((!f->list.empty() && f->max - f->min < 128) || p.find("Notation") != std::string::npos || p.find("AsNote") != std::string::npos) return f;
   return nullptr;
 }
 

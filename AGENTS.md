@@ -1297,3 +1297,8 @@ imported performance (`loadPerformance`), not just highlight its row.
 - `RigManagerView::drawChain` 模块页：头部中间 Morph 条（红 = rig 的声音，蓝 = Morph 声音，拖动 = `RackEngine::SetMorphPosition`，新增的公开方法，先停掉渐变再 `setMorph`）；右边电源图标（原有）、锁（`ToggleLock`，开 = 绿）、"更多"圆点菜单（Copy / Paste / Undo / Redo，走 `HandleButton`）；每排固定 10 个，超过两排时右侧出现滚动条（滚轮在链条区域、点滚动条上 / 下半部 = 翻一排；`m_modScroll`，换模块归零）；rig 有 Morph 目标的旋钮在弧外画红点（rig 值）、蓝点（Morph 值）和蓝弧。`PanelModel::ModuleControl` 增加 `nrpn`，新增 `PanelModel::Norm01`（`Knob01` 改用它，结果不变）。没做：Kemper 标志（所有者明确不要）、Morph 条上的踏板图标、滚动条拖动。
 - **Tempo Sync**：`PanelModel::ItemVisible` 里，参数名含 `Notation` / `AsNote` 的旋钮 = 同步开时显示，含 `AsTime` 的 = 同步关时显示；同步开关取该页里参数名或标签含 Tempo / Sync 的 togglebutton（其值，`Value`）。这样 Delay 页打开 Tempo Sync 后 Time（ms）换成 Note Value，Slicer / Autopanner 的 Rate 也一样（取代 FirmwareUi 里"Rate 总显示音符那个"的限制说明）。**这个规则是猜的**：本机没有固件资源，没见过 Delay 页的实际可见条件和参数名，只是按 Slicer 的 `ModulationRateTremoloAsNotation / AsTime` 命名外推；如果 Delay 的参数名不含这些字样，效果不会变，需要用 `FirmwareUi` harness 看实际参数名。
 - **没验证**：`PanelModel.cpp` / `RackEngine.cpp` `-fsyntax-only` 通过；`RigManagerView.cpp` 本机没有 iPlug2，**没编译**；没看画面、没点过、没跑 `rack_e2e`。
+
+## 2026-12-18 Tempo Sync 的音符值旋钮按档位转（所有者：转动换音符，不是按键）
+
+- `PanelModel::SemitoneFormat`（半音参数的"按档位转"逻辑）现在也适用于：有值列表且范围 < 128 的参数，以及参数路径含 `Notation` / `AsNote` 的参数（Tempo Sync 开时 Delay 的 Note Value、Slicer 的 Rate）。这些旋钮按 `(max-min)` 档，小幅转动累加到一档才走一步，夹在 `[min,max]`，显示用固件值列表（`formatValue`）。函数名没改（仍叫 SemitoneFormat，会被误解）。
+- **没验证**：没有固件资源，不知道 Delay 的 Note Value 参数的真实路径 / 范围 / 值列表，条件是按名字猜的；若它的路径不含这些字样、也没有值列表，仍会按 0..16383 连续转。`-fsyntax-only` 通过；没跑 `rack_e2e`、没点过。影响面：**所有**带值列表且范围 < 128 的旋钮（包括以前连续转的）现在改成按档转，这是有意的但没逐个核对。
