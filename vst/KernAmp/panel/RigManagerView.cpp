@@ -329,6 +329,12 @@ void RigManagerView::drawChain(IGraphics& g) {
     if (open && !empty && !L.chainName[(size_t)c.chain].empty() && !amp) label = L.chainName[(size_t)c.chain];
     g.DrawText(IText(12.f, empty ? kDim : col, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(label, cw - 6, 12).c_str(),
                IRECT(cx - cw / 2, cr.T + 56, cx + cw / 2, cr.T + 76));
+    if (open && !empty && !amp) {   // power button in the corner: on / off without opening the page first (owner, 2026-12-18)
+      const float px = box.R - 9, py = box.T + 9;
+      g.FillCircle(on ? IColor(255, 84, 220, 150) : IColor(255, 40, 40, 42), px, py, 6.f);
+      g.DrawCircle(IColor(255, 120, 120, 126), px, py, 6.f, nullptr, 1.f);
+      m_hits.push_back({IRECT(px - 8, py - 8, px + 8, py + 8), 13, (int)c.btn});
+    }
     if (c.clickable) m_hits.push_back({IRECT(cx - cw / 2, cr.T, cx + cw / 2, cr.T + kCellsH), 7, (int)c.btn});
   }
 
@@ -565,6 +571,10 @@ void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
         case 6: save(false); break;
         case 7: if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value); break;
                 case 10: m_engine.HandleButton(RackButton::OnOff); break;
+        case 13:   // chain power button: open that module if needed, then toggle it
+          if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value);
+          m_engine.HandleButton(RackButton::OnOff);
+          break;
         case 11: onPage(h.value, [&](int k) { m_engine.HandleButton((RackButton)((int)RackButton::Soft1 + k)); }); break;
         case 12: {
           const auto now = std::chrono::steady_clock::now();

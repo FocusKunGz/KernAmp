@@ -1280,3 +1280,8 @@ imported performance (`loadPerformance`), not just highlight its row.
 
 - `RigManagerView::chooseEffect`：**取代上一节"平铺、不用子菜单"的说法**。顶层菜单只列类别（`typeFamily`，同上一节），每个类别是一个 `IPopupMenu` 子菜单（`AddItem(名字, 子菜单)`，由父项持有），里面是该类的效果，当前效果打勾。子菜单和根菜单用同一个回调（`GetChosenItem()` 的 tag = 效果类型 id → `SetType`）。
 - **没验证**：没有编译（本机没有 iPlug2 源码，这次连 `-fsyntax-only` 都没跑）；子菜单被选中时回调收到的是哪个菜单对象、`Clear()` 是否释放子菜单，都是按我对 iPlug2 的记忆写的，没对照固定版本的头文件；没在 macOS / Windows 宿主里点过。如果选了没反应，先查这两点。类别名是否符合 wah / drive / delay… 仍取决于固件的 ColorSet 名（未见过）。
+
+## 2026-12-18 Rig Manager：效果链每格加电源键（所有者要求：能在 Rig Manager 里开关 stomp）
+
+- `RigManagerView::drawChain`：Stomp A–D / X / Mod / Delay / Reverb（非空槽，不含 Amp）每格右上角一个小圆点（亮绿 = 开，暗 = 关），点它 = 若该模块没打开先 `HandleButton(槽)`，再 `HandleButton(OnOff)`（和面板 ON/OFF 键同一条路径，灯 / LCD 弹出 / 改动标记都跟着）。命中类型 13，排在整格点击（7）之前。模块页里原来的 On / Off 按钮保留。
+- **没验证**：没编译、没看画面（圆点位置 / 大小是估的）、没点过；Amp 没做（STACK mute 的开关逻辑没接）。
