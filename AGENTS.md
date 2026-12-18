@@ -1302,3 +1302,8 @@ imported performance (`loadPerformance`), not just highlight its row.
 
 - `PanelModel::SemitoneFormat`（半音参数的"按档位转"逻辑）现在也适用于：有值列表且范围 < 128 的参数，以及参数路径含 `Notation` / `AsNote` 的参数（Tempo Sync 开时 Delay 的 Note Value、Slicer 的 Rate）。这些旋钮按 `(max-min)` 档，小幅转动累加到一档才走一步，夹在 `[min,max]`，显示用固件值列表（`formatValue`）。函数名没改（仍叫 SemitoneFormat，会被误解）。
 - **没验证**：没有固件资源，不知道 Delay 的 Note Value 参数的真实路径 / 范围 / 值列表，条件是按名字猜的；若它的路径不含这些字样、也没有值列表，仍会按 0..16383 连续转。`-fsyntax-only` 通过；没跑 `rack_e2e`、没点过。影响面：**所有**带值列表且范围 < 128 的旋钮（包括以前连续转的）现在改成按档转，这是有意的但没逐个核对。
+
+## 2026-12-18 右键选效果：不在任何 ColorSet 里的效果按名字归类（所有者：Other 里的东西也要分类）
+
+- `FirmwareUi::typeFamily`：没有 `*ColorSet` 时，改按效果名里的关键词归类：Wah / Reverb / Delay / Pitch / Dynamics / EQ / Filter / Modulation / Distortion（顺序即优先级，先匹配先用）；还匹配不上才返回空（菜单里叫 Other）。短词（ds、eq、comp）整词匹配。
+- **没验证**：本机没有固件资源，不知道 Other 里到底是哪些效果；关键词是按 Kemper 效果名的记忆写的（Wah、Green Scream、Plus DS、Rhythm Delay、Hall Reverb……），可能有错分（例如 "Space" 归 Modulation，"Looper" 归 Delay 是猜的）。仅 `-fsyntax-only`。要精确就把 Other 里的效果名列表发来，改成固定表。

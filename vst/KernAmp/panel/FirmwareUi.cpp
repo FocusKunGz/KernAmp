@@ -5,6 +5,7 @@
 #include "Cbor.h"
 #include "MiniXml.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -883,7 +884,26 @@ std::string FirmwareUi::typeFamily(int typeId) const {
     if (n.size() <= 8 || n.compare(n.size() - 8, 8, "ColorSet") != 0 || !kv.second.count(typeId)) continue;
     if (!best || kv.second.size() < bestN) { best = &n; bestN = kv.second.size(); }
   }
-  if (!best) return std::string();
+  if (!best) {   // in no colour set: by the effect's name (owner, 2026-12-18: "Other" held effects that belong in a category)
+    std::string nm;
+    for (char c : typeName(typeId)) nm += (char)std::tolower((unsigned char)c);
+    std::vector<std::string> w;   // words, to match short keywords exactly ("ds", "eq")
+    { std::string cur; for (char c : nm + " ") { if (std::isalnum((unsigned char)c)) cur += c; else if (!cur.empty()) { w.push_back(cur); cur.clear(); } } }
+    auto word = [&](const char* k) { for (const auto& x : w) if (x == k) return true; return false; };
+    auto has = [&](const char* k) { return nm.find(k) != std::string::npos; };
+    if (has("wah")) return "Wah";
+    if (has("reverb") || has("hall") || has("plate") || has("spring") || has("room") || has("ionosphere") || has("shimmer")) return "Reverb";
+    if (has("delay") || has("echo") || has("freeze") || has("tape") || has("looper")) return "Delay";
+    if (has("pitch") || has("transpose") || has("harmon") || has("detune") || has("octav")) return "Pitch";
+    if (has("compress") || has("gate") || has("limiter") || has("sustain") || word("comp")) return "Dynamics";
+    if (word("eq") || has("equalizer") || has("graphic") || has("filter")) return "EQ / Filter";
+    if (has("chorus") || has("phaser") || has("flanger") || has("vibrato") || has("tremolo") || has("rotary") || has("widener") ||
+        has("slicer") || has("panner") || has("tracker") || has("vibe") || has("ring") || has("formant") || has("shifter") || has("space") || has("modul"))
+      return "Modulation";
+    if (word("ds") || has("drive") || has("distort") || has("fuzz") || has("boost") || has("muffin") || has("scream") || has("overdrive") || has("metal") || has("screamer"))
+      return "Distortion";
+    return std::string();
+  }
   std::string out;
   for (size_t i = 0; i + 8 < best->size(); ++i) {
     const char c = (*best)[i];
