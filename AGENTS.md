@@ -1255,3 +1255,10 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **限制（如实）**：一次只显示当前页的 4 个旋钮（模型一次只开一页），真机截图是整个模块一屏；要看其它参数用 `<` `>` 翻页。Rig 格不可点。
 - **检查**：`RigManagerView.cpp` 用 iPlug2 固定版本头文件 + VST3 接口头 `-fsyntax-only` 通过；`PanelModel.cpp` 语法通过。**没有**：完整构建、看过实际画面（坐标 / 旋钮大小是估的）、宿主里测窗口高度、`rack_e2e`、拖动手感。`tests/uitest` 里点 Rig Manager 的坐标仍是旧的。
 - 改动的文件：`panel/PanelModel.{h,cpp}`、`panel/RigManagerView.{h,cpp}`、`KernAmp.cpp`、`config.h`。
+
+## 2026-12-18 Rig Manager：模块的所有旋钮一页显示 / 右键选效果 / 底栏按钮改中性灰（所有者要求，**取代上一节"一次只显示当前页、`<` `>` 翻页"的说法**）
+
+- **一页显示**：`PanelModel::ModuleControls(knobs, switches)` 返回打开模块的全部旋钮 / 开关（不管 LCD 页）；`RigManagerView::drawChain` 的下半部分改成：标题 + On/Off + 开关药丸一行，下面最多两排旋钮（每排 `max(10, ceil(n/2))` 个，旋钮 r = 18）。去掉了 `< n/m >` 翻页和旧的软键位置。旋钮 / 开关 i 在引擎里是第 `i/4` 页的软旋钮 `i%4`：`RigManagerView::onPage` 临时 `PanelModel::SetPage(i/4)`，调用原来的 `HandleKnob` / `ResetKnob` / `HandleButton(Soft)`，再把页码还原（所以撤销、改动标记、LCD 弹出都和面板一致，rack 的页码不变）。窗口设计高度 884 → 964（`kChainH` 190 → 270），`PLUG_MAX_HEIGHT` 同步。旋钮超过 20 个时第 21 个起会被画在第二排之外（没做第三排）。
+- **右键选效果**：在链条的效果槽上右键 → 弹出菜单，列出固件 `ClassicTypes` 全部效果（平铺，当前的打勾），选中后 `PanelModel::SetType`（从 `StepType` 拆出来，新效果用固件默认值，一步 UNDO）。**这是我对"คลิกขวาเลือก stomp"的理解（换这个槽里的效果）**；左键仍是打开该槽。菜单对所有 8 个效果槽都出，没区分 Delay / Reverb 槽是否应只列各自的类型（和 TYPE 旋钮一样用同一张表）。
+- **底栏按钮颜色**：所有者说底栏（Import kaos.bin / Segments / Rig / Rig Manager …）是紫色。我看不到截图，**只能猜**是按钮底色偏蓝（`60,64,72`、边框 `80,84,94`）在中性灰的 Rig Manager 旁显得发紫，所以改成中性灰（`66,66,68` / `92,92,95` / `34,34,36`，含 RM Link / Live 关闭状态用的那个色值）。如果不是这个原因（例如是按下 / 悬停状态的颜色）要看截图再改。
+- **检查**：`RigManagerView.cpp`、`PanelModel.cpp` 用 iPlug2 固定版本头文件 `-fsyntax-only` 通过。**没有**：完整构建、`KernAmp.cpp` 编译、看过实际画面、右键菜单在宿主里的行为、拖动手感、`rack_e2e`。

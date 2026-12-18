@@ -47,6 +47,9 @@ class RigManagerView : public iplug::igraphics::IControl {
   bool IsDirty() override;   // also when the loaded rig changed
 
  private:
+  void onPage(int idx, const std::function<void(int)>& f);   // act on knob / switch idx of the open module (all of it is one page here)
+  void chooseEffect(RackButton slot);   // right-click menu: the effect in that slot
+  iplug::igraphics::IPopupMenu m_typeMenu;
   void refresh();                 // rebuild m_rows from the engine (filter, sort, search)
   void load(int row);
   void ensureVisible(int row);

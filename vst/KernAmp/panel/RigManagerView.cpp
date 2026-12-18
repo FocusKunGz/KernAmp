@@ -19,7 +19,7 @@ namespace {
 const IColor kBack(255, 58, 58, 60), kSide(255, 50, 50, 52), kTitle(255, 38, 38, 40), kHead(255, 46, 46, 48), kRowA(255, 66, 66, 68),
     kRowB(255, 61, 61, 63), kLine(255, 34, 34, 36), kText(255, 226, 228, 232), kDim(255, 158, 160, 166), kAccent(255, 255, 165, 0),
     kSel(255, 86, 86, 94), kCur(255, 84, 148, 92), kBtn(255, 78, 108, 84), kBtnOff(255, 64, 64, 66), kPill(255, 82, 82, 86);
-constexpr float kTitleH = 30, kSideW = 250, kDetW = 300, kTopH = 40, kColH = 26, kRowH = 26, kPad = 10, kStatusH = 34, kChainH = 190, kCellsH = 86;   // chain strip (kCellsH) + the knob row under it
+constexpr float kTitleH = 30, kSideW = 250, kDetW = 300, kTopH = 40, kColH = 26, kRowH = 26, kPad = 10, kStatusH = 34, kChainH = 86 + 28 + 2 * 78 /* = 270 */, kCellsH = 86, kKnobRowH = 78;   // chain strip (kCellsH) + header + two rows of knobs
 
 // columns: label, share of the width, sort key (RackEngine sort code / 2; -1 = not sortable)
 struct Col { const char* label; float w; int key; };
@@ -329,53 +329,46 @@ void RigManagerView::drawChain(IGraphics& g) {
     if (c.clickable) m_hits.push_back({IRECT(cx - cw / 2, cr.T, cx + cw / 2, cr.T + kCellsH), 7, (int)c.btn});
   }
 
-  // the knob row of the open module: title, page arrows, on/off, four soft knobs (+ the page's soft-button switches)
+  // the open module as one page: header (title, on / off, switches), then every knob in up to two rows (owner, 2026-12-18)
   const IRECT kr(cr.L, cr.T + kCellsH, cr.R, cr.B);
   g.DrawLine(kLine, kr.L, kr.T, kr.R, kr.T, nullptr, 1.f);
   if (openMod == Module::Count || L.home) {
-    g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "click an effect in the chain to edit its knobs", kr);
+    g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "click an effect in the chain to edit its knobs, right-click to change the effect", kr);
     return;
   }
   const IColor led(255, 84, 220, 150);
   const IText head(13.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
-  g.DrawText(head, clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 420, 13).c_str(), IRECT(kr.L + 14, kr.T + 4, kr.L + 440, kr.T + 26));
-  if (L.pages > 1) {   // < n/m >
-    const float x0 = kr.L + 460;
-    const IRECT lft(x0, kr.T + 4, x0 + 26, kr.T + 26), rgt(x0 + 80, kr.T + 4, x0 + 106, kr.T + 26);
-    for (const IRECT* r : {&lft, &rgt}) g.FillRoundRect(IColor(255, 68, 68, 72), *r, 4.f);
-    g.DrawText(IText(13.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "<", lft);
-    g.DrawText(IText(13.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), ">", rgt);
-    g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), L.subtitle.c_str(), IRECT(lft.R, lft.T, rgt.L, lft.B));
-    m_hits.push_back({lft, 8, 0});
-    m_hits.push_back({rgt, 9, 0});
-  }
+  g.DrawText(head, clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 360, 13).c_str(), IRECT(kr.L + 14, kr.T + 4, kr.L + 380, kr.T + 26));
+  float bx = kr.L + 390;
   if (m_engine.Model().CanToggleOnOff()) {
-    const IRECT sw(kr.R - kPad - 70, kr.T + 4, kr.R - kPad, kr.T + 26);
+    const IRECT sw(bx, kr.T + 4, bx + 60, kr.T + 26);
     const bool on = m_engine.Model().OpenModuleOn();
     g.FillRoundRect(on ? kBtn : kBtnOff, sw, 4.f);
     g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), on ? "On" : "Off", sw);
     m_hits.push_back({sw, 10, 0});
+    bx += 70;
   }
-  const float kw = 150.f, x0 = kr.L + 40.f;
-  for (int i = 0; i < 4; ++i) {
-    if (L.knobLabel[(size_t)i].empty() || m_engine.Model().SoftKnobNrpn(i) < 0) continue;
-    const float cx = x0 + kw * ((float)i + 0.5f), cy = kr.T + 74.f;
-    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(L.knobLabel[(size_t)i], kw - 8, 12).c_str(),
-               IRECT(cx - kw / 2, kr.T + 32, cx + kw / 2, kr.T + 48));
-    drawKnob(g, cx, cy, 22.f, m_engine.Model().SoftKnobValue01(i), led);
-    g.DrawText(IText(12.f, led, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(L.knobValue[(size_t)i], kw - 8, 12).c_str(),
-               IRECT(cx - kw / 2, kr.T + 106, cx + kw / 2, kr.T + 124));
-    m_hits.push_back({IRECT(cx - 30, cy - 30, cx + 30, cy + 30), 12, i});
+  std::vector<PanelModel::ModuleControl> knobs, switches;
+  m_engine.Model().ModuleControls(knobs, switches);
+  for (size_t i = 0; i < switches.size(); ++i) {   // switches (Position / Freeze ...) beside the on / off key
+    const IRECT b(bx, kr.T + 4, bx + 110, kr.T + 26);
+    if (b.R > kr.R - kPad) break;
+    g.FillRoundRect(switches[i].on ? kBtn : kBtnOff, b, 4.f);
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(switches[i].label, 100, 12).c_str(), b);
+    m_hits.push_back({b, 11, (int)i});
+    bx += 116;
   }
-  // the page's soft buttons (switches such as Position / Freeze), to the right of the knobs
-  float bx = x0 + kw * 4 + 30;
-  for (int i = 0; i < 4; ++i) {
-    if (L.softButton[(size_t)i].empty() || m_engine.Model().SoftButtonNrpn(i) < 0) continue;
-    const IRECT b(bx, kr.T + 60, bx + 110, kr.T + 88);
-    g.FillRoundRect(L.softButtonOn[(size_t)i] ? kBtn : kBtnOff, b, 5.f);
-    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(L.softButton[(size_t)i], 100, 12).c_str(), b);
-    m_hits.push_back({b, 11, i});
-    bx += 120;
+  const int perRow = std::max(10, ((int)knobs.size() + 1) / 2);
+  const float kw = (kr.W() - 2 * kPad) / (float)perRow;
+  for (size_t i = 0; i < knobs.size(); ++i) {
+    const float cx = kr.L + kPad + kw * ((float)(i % (size_t)perRow) + 0.5f);
+    const float top = kr.T + 30.f + (float)(i / (size_t)perRow) * kKnobRowH, cy = top + 38.f;
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(knobs[i].label, kw - 6, 12).c_str(),
+               IRECT(cx - kw / 2, top, cx + kw / 2, top + 16));
+    drawKnob(g, cx, cy, 18.f, knobs[i].v01, led);
+    g.DrawText(IText(12.f, led, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(knobs[i].value, kw - 6, 12).c_str(),
+               IRECT(cx - kw / 2, top + 62, cx + kw / 2, top + 77));
+    m_hits.push_back({IRECT(cx - 26, cy - 26, cx + 26, cy + 26), 12, (int)i});
   }
 }
 
@@ -537,7 +530,21 @@ void RigManagerView::save(bool asNew) {   // Save = replace the loaded rig's fil
   refresh();
 }
 
+// Knob / switch i of the open module is soft knob i % 4 of page i / 4: show that page, act, put the rack's page back.
+void RigManagerView::onPage(int idx, const std::function<void(int)>& f) {
+  PanelModel& pm = m_engine.Model();
+  const int old = pm.Page();
+  pm.SetPage(idx / 4);
+  f(idx % 4);
+  pm.SetPage(old);
+}
+
 void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
+  if (mod.R) {   // right-click on an effect slot of the chain: pick the effect in it
+    for (const auto& h : m_hits)
+      if (h.kind == 7 && h.r.Contains(x, y)) { chooseEffect((RackButton)h.value); return; }
+    return;
+  }
   if (closeRect().Contains(x, y)) { Hide(true); if (m_onClose) m_onClose(); return; }
   for (const auto& h : m_hits)
     if (h.r.Contains(x, y)) {
@@ -554,14 +561,12 @@ void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
         case 5: save(true); break;
         case 6: save(false); break;
         case 7: if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value); break;
-        case 8: m_engine.HandleButton(RackButton::PageLeft); break;
-        case 9: m_engine.HandleButton(RackButton::PageRight); break;
-        case 10: m_engine.HandleButton(RackButton::OnOff); break;
-        case 11: m_engine.HandleButton((RackButton)((int)RackButton::Soft1 + h.value)); break;
+                case 10: m_engine.HandleButton(RackButton::OnOff); break;
+        case 11: onPage(h.value, [&](int k) { m_engine.HandleButton((RackButton)((int)RackButton::Soft1 + k)); }); break;
         case 12: {
           const auto now = std::chrono::steady_clock::now();
           if (m_knobClick == h.value && now - m_knobClickAt < std::chrono::milliseconds(400)) {
-            m_engine.ResetKnob((RackKnob)((int)RackKnob::Soft1 + h.value));
+            onPage(h.value, [&](int k) { m_engine.ResetKnob((RackKnob)((int)RackKnob::Soft1 + k)); });
             m_knobClick = -1;
           } else {
             m_knobClick = h.value;
@@ -666,7 +671,7 @@ void RigManagerView::importFolder() {
 
 void RigManagerView::OnMouseDrag(float, float, float, float dY, const IMouseMod&) {
   if (m_dragKnob < 0 || dY == 0.f) return;
-  m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + m_dragKnob), -dY / 150.0);   // 150 px = the whole range
+  onPage(m_dragKnob, [&](int k) { m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + k), -dY / 150.0); });   // 150 px = the whole range
   SetDirty(false);
 }
 
@@ -675,7 +680,7 @@ void RigManagerView::OnMouseUp(float, float, const IMouseMod&) { m_dragKnob = -1
 void RigManagerView::OnMouseWheel(float x, float y, const IMouseMod& mod, float d) {
   for (const auto& h : m_hits)
     if (h.kind == 12 && h.r.Contains(x, y)) {
-      m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + h.value), d * 0.02);
+      onPage(h.value, [&](int k) { m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + k), d * 0.02); });
       SetDirty(false);
       return;
     }
@@ -712,6 +717,29 @@ void RigManagerView::OnTextEntryCompletion(const char* str, int valIdx) {
   m_scroll = 0;
   refresh();
   SetDirty(false);
+}
+
+// Right-click menu: every effect type of the firmware's list (flat; sub-menus are not reliable across the hosts), the current one ticked.
+void RigManagerView::chooseEffect(RackButton slot) {
+  const auto* types = m_engine.Firmware().listEntries("ClassicTypes");
+  if (!types || types->empty()) return;
+  m_engine.HandleButton(slot);   // open the slot (the type change acts on the open module)
+  PanelModel& pm = m_engine.Model();
+  if (pm.OpenModule() != ModuleOfButton(slot)) return;
+  const int cur = pm.Value(pm.StompTypeNrpn(), 0);
+  m_typeMenu.Clear();
+  for (const auto& t : *types)
+    m_typeMenu.AddItem(new IPopupMenu::Item(t.second.empty() ? "(empty)" : t.second.c_str(),
+                                            t.first == cur ? IPopupMenu::Item::kChecked : IPopupMenu::Item::kNoFlags, t.first));
+  m_typeMenu.SetFunction([this](IPopupMenu* menu) {
+    const IPopupMenu::Item* it = menu->GetChosenItem();
+    if (!it) return;
+    m_engine.Model().SetType(it->GetTag());
+    SetDirty(false);
+  });
+  float mx, my;
+  GetUI()->GetMouseDownPoint(mx, my);
+  GetUI()->CreatePopupMenu(*this, m_typeMenu, mx, my);
 }
 
 }  // namespace kernamp

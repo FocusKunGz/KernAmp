@@ -226,10 +226,10 @@ KernAmp::KernAmp(const InstanceInfo& info)
     // Bottom bar: BYOF/BYOR paths, status, and the NRPN debug sender.
     const IRECT bar = b.GetFromBottom(b.H() - kernamp::RackPanel::kH).GetPadded(-6.f);
     const IVStyle kStyle = DEFAULT_STYLE
-      .WithColor(kBG, IColor(255, 34, 36, 40))
-      .WithColor(kFG, IColor(255, 60, 64, 72))
+      .WithColor(kBG, IColor(255, 34, 34, 36))
+      .WithColor(kFG, IColor(255, 66, 66, 68))
       .WithColor(kPR, IColor(255, 255, 165, 0))
-      .WithColor(kFR, IColor(255, 80, 84, 94))
+      .WithColor(kFR, IColor(255, 92, 92, 95))
       .WithColor(kHL, IColor(60, 255, 255, 255))
       .WithLabelText(IText(12.f, COLOR_WHITE))
       .WithValueText(IText(12.f, COLOR_WHITE))
@@ -328,7 +328,7 @@ void KernAmp::UpdateRmLinkButton()
   if (strcmp(b->GetLabelStr(), want) != 0)
   {
     b->SetLabelStr(want);
-    b->SetColor(kFG, on ? IColor(255, 40, 110, 66) : IColor(255, 60, 64, 72));   // kFG = the face (kBG is hidden)
+    b->SetColor(kFG, on ? IColor(255, 40, 110, 66) : IColor(255, 66, 66, 68));   // kFG = the face (kBG is hidden)
     b->SetDirty(false);
   }
 #endif
@@ -350,7 +350,7 @@ void KernAmp::ToggleDspInfo()
 // opening it makes the window taller, closing it gives the rack size back (owner, 2026-12-17). Only the design height
 // changes (width stays 1400, so the scale is kept; it is lowered if the taller window would not fit the screen). The
 // bottom bar moves down with the new bottom edge, the rack panel is hidden under the view.
-static constexpr int kRigMgrDesignH = 884;
+static constexpr int kRigMgrDesignH = 884 + 80;   // the knob area grew by 80 (all knobs of a module on one page, 2026-12-18)
 
 void KernAmp::SetRigMgrLayout(bool open)
 {
@@ -439,7 +439,7 @@ void KernAmp::UpdateLiveButton()
     if (strcmp(c->GetLabelStr(), want) != 0)
     {
       c->SetLabelStr(want);
-      c->SetColor(kFG, on ? IColor(255, 40, 110, 66) : IColor(255, 60, 64, 72));   // kFG = the face (kBG is hidden)
+      c->SetColor(kFG, on ? IColor(255, 40, 110, 66) : IColor(255, 66, 66, 68));   // kFG = the face (kBG is hidden)
       c->SetDirty(false);   // redraw with the new colour now
     }
   }

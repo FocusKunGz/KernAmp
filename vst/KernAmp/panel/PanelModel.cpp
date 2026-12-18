@@ -296,7 +296,46 @@ void PanelModel::CollectPage(std::vector<const ViewItem*>& knobs, std::vector<co
 
 double PanelModel::SoftKnobValue01(int i) const {
   if (m_custom.open) return i >= 0 && i < 4 ? m_custom.knob01[(size_t)i] : 0.0;
-  const int n = SoftKnobNrpn(i);
+  return Knob01(SoftKnobNrpn(i));
+}
+
+void PanelModel::ModuleControls(std::vector<ModuleControl>& knobs, std::vector<ModuleControl>& switches) const {
+  knobs.clear();
+  switches.clear();
+  if (!m_fw || m_open == Module::Count) return;
+  std::vector<const ViewItem*> k, b;
+  int pages = 1;
+  CollectPage(k, b, pages);
+  const int slot = StompSlot(m_open);
+  for (const ViewItem* it : k) {
+    const std::string path = SlotPath(it->param, slot);
+    const int n = m_fw->nrpnFor(path);
+    if (n < 0) continue;
+    bool exact = true;
+    ModuleControl c;
+    c.label = it->text.empty() ? path.substr(path.rfind('/') + 1) : it->text;
+    c.value = m_fw->formatValue(path, ShownValue(n), &exact);
+    if (!exact) c.value = "~" + c.value;
+    c.v01 = Knob01(n);
+    knobs.push_back(c);
+  }
+  for (const ViewItem* it : b) {
+    const std::string path = SlotPath(it->param, slot);
+    const int n = m_fw->nrpnFor(path);
+    if (n < 0) continue;
+    ModuleControl c;
+    c.label = it->text;
+    c.on = ShownValue(n) != 0;
+    if (it->kind == "modeselection") {
+      bool exact = true;
+      const std::string v = m_fw->formatValue(path, ShownValue(n), &exact);
+      if (exact) { c.label = v; c.on = false; }
+    }
+    switches.push_back(c);
+  }
+}
+
+double PanelModel::Knob01(int n) const {
   if (n < 0) return 0.0;
   if (const ParamFormat* semi = SemitoneFormat(n))
     return std::max(0.0, std::min(1.0, double(ShownValue(n, semi->center) - semi->min) / (semi->max - semi->min)));
@@ -351,7 +390,20 @@ bool PanelModel::StepType(int dir, const std::vector<std::pair<int, std::string>
   while (i < types.size() && types[i].first != cur) ++i;
   const long n = (long)types.size();
   const long next = i == types.size() ? (dir > 0 ? 0 : n - 1) : (((long)i + dir) % n + n) % n;
-  const int t = types[(size_t)next].first;
+  return SetType(types[(size_t)next].first);
+}
+
+int PanelModel::StompTypeNrpn() const {
+  const int slot = StompSlot(m_open);
+  return m_fw && slot ? m_fw->nrpnFor(stompPath(slot, "Type")) : -1;
+}
+
+bool PanelModel::SetType(int t) {
+  const int slot = StompSlot(m_open);
+  if (!m_fw || !slot) return false;
+  const int nType = m_fw->nrpnFor(stompPath(slot, "Type"));
+  if (nType < 0) return false;
+  const int cur = Value(nType, 0);
   m_group = m_groupNext++;
   SetValue(nType, t);
   // the new effect starts from its default settings (the firmware's declared defaults)

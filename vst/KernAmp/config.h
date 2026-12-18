@@ -42,8 +42,8 @@
 #define PLUG_MIN_WIDTH (PLUG_WIDTH * 2 / 5)
 #define PLUG_MIN_HEIGHT (PLUG_HEIGHT * 2 / 5)
 #define PLUG_MAX_WIDTH (PLUG_WIDTH * 2)
-// the Rig Manager window is 884 design units high (KernAmp.cpp kRigMgrDesignH), so the host may go up to 2 x that
-#define PLUG_MAX_HEIGHT (884 * 2)
+// the Rig Manager window is 964 design units high (KernAmp.cpp kRigMgrDesignH), so the host may go up to 2 x that
+#define PLUG_MAX_HEIGHT (964 * 2)
 
 #define AUV2_ENTRY KernAmp_Entry
 #define AUV2_ENTRY_STR "KernAmp_Entry"
