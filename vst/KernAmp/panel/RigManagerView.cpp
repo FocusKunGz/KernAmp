@@ -345,39 +345,55 @@ void RigManagerView::drawChain(IGraphics& g) {
     g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "click an effect in the chain to edit its knobs, right-click to change the effect", kr);
     return;
   }
+  // like the real Rig Manager's module editor: list icon + green effect name at the left, power icon at the right, a dark track
+  // behind each row of knobs, label above / value (green) below each knob, switches as lit buttons in the same grid.
   const IColor led(255, 84, 220, 150);
-  const IText head(13.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
-  g.DrawText(head, clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 360, 13).c_str(), IRECT(kr.L + 14, kr.T + 4, kr.L + 380, kr.T + 26));
-  float bx = kr.L + 390;
-  if (m_engine.Model().CanToggleOnOff()) {
-    const IRECT sw(bx, kr.T + 4, bx + 60, kr.T + 26);
+  for (int k = 0; k < 3; ++k) g.FillRoundRect(led, IRECT(kr.L + 14, kr.T + 9 + 5.f * k, kr.L + 30, kr.T + 12 + 5.f * k), 1.f);
+  g.DrawText(IText(14.f, led, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
+             clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 330, 14).c_str(), IRECT(kr.L + 40, kr.T + 4, kr.L + 380, kr.T + 26));
+  if (m_engine.Model().CanToggleOnOff()) {   // power icon: ring with a bar, white when on
+    const IRECT sw(kr.R - 60, kr.T + 2, kr.R - 20, kr.T + 30);
     const bool on = m_engine.Model().OpenModuleOn();
-    g.FillRoundRect(on ? kBtn : kBtnOff, sw, 4.f);
-    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), on ? "On" : "Off", sw);
+    const IColor pc = on ? IColor(255, 235, 235, 238) : IColor(255, 110, 110, 116);
+    const float px = sw.MW(), py = sw.MH();
+    g.DrawArc(pc, px, py, 9.f, 40.f, 320.f, nullptr, 2.2f);
+    g.DrawLine(pc, px, py - 11, px, py - 2, nullptr, 2.2f);
     m_hits.push_back({sw, 10, 0});
-    bx += 70;
   }
   std::vector<PanelModel::ModuleControl> knobs, switches;
   m_engine.Model().ModuleControls(knobs, switches);
-  for (size_t i = 0; i < switches.size(); ++i) {   // switches (Position / Freeze ...) beside the on / off key
-    const IRECT b(bx, kr.T + 4, bx + 110, kr.T + 26);
-    if (b.R > kr.R - kPad) break;
-    g.FillRoundRect(switches[i].on ? kBtn : kBtnOff, b, 4.f);
-    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(switches[i].label, 100, 12).c_str(), b);
-    m_hits.push_back({b, 11, (int)i});
-    bx += 116;
-  }
-  const int perRow = std::max(10, ((int)knobs.size() + 1) / 2);
+  const size_t total = knobs.size() + switches.size();
+  const int perRow = std::max(10, ((int)total + 1) / 2);
   const float kw = (kr.W() - 2 * kPad) / (float)perRow;
-  for (size_t i = 0; i < knobs.size(); ++i) {
-    const float cx = kr.L + kPad + kw * ((float)(i % (size_t)perRow) + 0.5f);
-    const float top = kr.T + 30.f + (float)(i / (size_t)perRow) * kKnobRowH, cy = top + 38.f;
-    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(knobs[i].label, kw - 6, 12).c_str(),
-               IRECT(cx - kw / 2, top, cx + kw / 2, top + 16));
-    drawKnob(g, cx, cy, 18.f, knobs[i].v01, led);
-    g.DrawText(IText(12.f, led, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(knobs[i].value, kw - 6, 12).c_str(),
+  const IText lab(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle);
+  for (int row = 0; (size_t)row * (size_t)perRow < total; ++row) {   // the dark track behind a row
+    const size_t n = std::min((size_t)perRow, total - (size_t)row * (size_t)perRow);
+    if (n < 2) continue;
+    const float cy = kr.T + 30.f + (float)row * kKnobRowH + 38.f;
+    g.FillRect(IColor(255, 44, 44, 46), IRECT(kr.L + kPad + kw * 0.5f, cy - 12, kr.L + kPad + kw * ((float)n - 0.5f), cy + 12));
+  }
+  for (size_t j = 0; j < total; ++j) {
+    const bool isKnob = j < knobs.size();
+    const float cx = kr.L + kPad + kw * ((float)(j % (size_t)perRow) + 0.5f);
+    const float top = kr.T + 30.f + (float)(j / (size_t)perRow) * kKnobRowH, cy = top + 38.f;
+    const std::string& label = isKnob ? knobs[j].label : switches[j - knobs.size()].label;
+    g.DrawText(lab, clip(label, kw - 6, 12).c_str(), IRECT(cx - kw / 2, top, cx + kw / 2, top + 16));
+    std::string val;
+    if (isKnob) {
+      drawKnob(g, cx, cy, 18.f, knobs[j].v01, led);
+      val = knobs[j].value;
+      m_hits.push_back({IRECT(cx - 26, cy - 26, cx + 26, cy + 26), 12, (int)j});
+    } else {
+      const bool on = switches[j - knobs.size()].on;
+      g.FillCircle(IColor(255, 20, 20, 22), cx, cy, 13.f);
+      g.DrawCircle(IColor(255, 96, 96, 102), cx, cy, 13.f, nullptr, 1.2f);
+      g.FillCircle(on ? IColor(255, 210, 255, 236) : IColor(255, 50, 50, 54), cx, cy, 7.f);
+      if (on) g.DrawCircle(led, cx, cy, 10.f, nullptr, 1.5f);
+      val = on ? "On" : "Off";
+      m_hits.push_back({IRECT(cx - 20, cy - 20, cx + 20, cy + 20), 11, (int)(j - knobs.size())});
+    }
+    g.DrawText(IText(12.f, led, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(val, kw - 6, 12).c_str(),
                IRECT(cx - kw / 2, top + 62, cx + kw / 2, top + 77));
-    m_hits.push_back({IRECT(cx - 26, cy - 26, cx + 26, cy + 26), 12, (int)i});
   }
 }
 

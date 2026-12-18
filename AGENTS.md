@@ -1285,3 +1285,9 @@ imported performance (`loadPerformance`), not just highlight its row.
 
 - `RigManagerView::drawChain`：Stomp A–D / X / Mod / Delay / Reverb（非空槽，不含 Amp）每格右上角一个小圆点（亮绿 = 开，暗 = 关），点它 = 若该模块没打开先 `HandleButton(槽)`，再 `HandleButton(OnOff)`（和面板 ON/OFF 键同一条路径，灯 / LCD 弹出 / 改动标记都跟着）。命中类型 13，排在整格点击（7）之前。模块页里原来的 On / Off 按钮保留。
 - **没验证**：没编译、没看画面（圆点位置 / 大小是估的）、没点过；Amp 没做（STACK mute 的开关逻辑没接）。
+
+## 2026-12-18 Rig Manager 模块页改成真 Rig Manager 编辑器的样子（所有者发了截图）
+
+- `RigManagerView::drawChain` 下半部分：左上列表图标 + 绿色效果名，右上电源图标（环 + 竖线，开 = 白，关 = 灰；点它 = On/Off，命中类型 10），每排旋钮后面一条深色底轨，旋钮上方标签、下方绿色数值；开关（Tempo Sync / Position 之类）改成同一网格里的发光按钮（标签在上，On/Off 在下），不再放在头部。旋钮和开关合在一起分两排。
+- 没做：Morph 条、锁图标、更多菜单、右侧滚动条、Kemper 标志、旋钮上的 Morph 点。
+- **没验证**：没编译、没看画面（尺寸 / 位置按截图估的），没点过。
