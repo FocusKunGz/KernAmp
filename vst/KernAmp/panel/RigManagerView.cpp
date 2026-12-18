@@ -722,7 +722,7 @@ void RigManagerView::OnTextEntryCompletion(const char* str, int valIdx) {
   SetDirty(false);
 }
 
-// Right-click menu: every effect type of the firmware's list, grouped under category headings (flat; sub-menus are not reliable across the hosts), the current one ticked.
+// Right-click menu: every effect type of the firmware's list, one sub-menu per category (hover a category to see its effects), the current one ticked.
 void RigManagerView::chooseEffect(RackButton slot) {
   const auto* types = m_engine.Firmware().listEntries("ClassicTypes");
   if (!types || types->empty()) return;
@@ -740,19 +740,21 @@ void RigManagerView::chooseEffect(RackButton slot) {
     if (!byCat.count(c)) cats.push_back(c);
     byCat[c].push_back(&t);
   }
-  for (const auto& c : cats) {
-    if (m_typeMenu.NItems()) m_typeMenu.AddSeparator();
-    m_typeMenu.AddItem(new IPopupMenu::Item(c.c_str(), IPopupMenu::Item::kTitle, -1));
-    for (const auto* t : byCat[c])
-      m_typeMenu.AddItem(new IPopupMenu::Item(t->second.empty() ? "(empty)" : t->second.c_str(),
-                                              t->first == cur ? IPopupMenu::Item::kChecked : IPopupMenu::Item::kNoFlags, t->first));
-  }
-  m_typeMenu.SetFunction([this](IPopupMenu* menu) {
+  auto pick = [this](IPopupMenu* menu) {
     const IPopupMenu::Item* it = menu->GetChosenItem();
     if (!it) return;
     m_engine.Model().SetType(it->GetTag());
     SetDirty(false);
-  });
+  };
+  for (const auto& c : cats) {
+    auto* sub = new IPopupMenu();   // owned by the parent item
+    for (const auto* t : byCat[c])
+      sub->AddItem(new IPopupMenu::Item(t->second.empty() ? "(empty)" : t->second.c_str(),
+                                        t->first == cur ? IPopupMenu::Item::kChecked : IPopupMenu::Item::kNoFlags, t->first));
+    sub->SetFunction(pick);
+    m_typeMenu.AddItem(c.c_str(), sub);
+  }
+  m_typeMenu.SetFunction(pick);
   float mx, my;
   GetUI()->GetMouseDownPoint(mx, my);
   GetUI()->CreatePopupMenu(*this, m_typeMenu, mx, my);

@@ -1275,3 +1275,8 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **没验证（如实）**：我这里没有固件解包数据，**不知道实际有哪些 ColorSet、名字叫什么**（可能出现 "Gate" 之类的名字而不是 wah / drive；若多个集合重叠，取最小的可能不是所有者想要的分组）。
   `RigManagerView.cpp` 用 iPlug2 头文件 `-fsyntax-only` 只剩环境相关的 2 个报错（`FONT_DESCRIPTOR_TYPE`，平台宏），没有来自这次改动的错误；`FirmwareUi.cpp` 语法通过。没有完整构建、没看过实际菜单。
   如果分组不对，把菜单截图发来，再改成固定的分类表（按固件的 `ClassicTypes` 类型 id 范围或名字）。
+
+## 2026-12-18 Rig Manager 右键选效果：改成子菜单（所有者要求：先显示类别，鼠标移上去再显示该类的效果）
+
+- `RigManagerView::chooseEffect`：**取代上一节"平铺、不用子菜单"的说法**。顶层菜单只列类别（`typeFamily`，同上一节），每个类别是一个 `IPopupMenu` 子菜单（`AddItem(名字, 子菜单)`，由父项持有），里面是该类的效果，当前效果打勾。子菜单和根菜单用同一个回调（`GetChosenItem()` 的 tag = 效果类型 id → `SetType`）。
+- **没验证**：没有编译（本机没有 iPlug2 源码，这次连 `-fsyntax-only` 都没跑）；子菜单被选中时回调收到的是哪个菜单对象、`Clear()` 是否释放子菜单，都是按我对 iPlug2 的记忆写的，没对照固定版本的头文件；没在 macOS / Windows 宿主里点过。如果选了没反应，先查这两点。类别名是否符合 wah / drive / delay… 仍取决于固件的 ColorSet 名（未见过）。
