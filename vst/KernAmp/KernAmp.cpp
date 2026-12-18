@@ -377,6 +377,8 @@ void KernAmp::SetRigMgrLayout(bool open)
   if (IControl* p = g->GetControlWithTag(kCtrlPanel)) { p->Hide(open); p->SetDirty(false); }
   if (IControl* v = g->GetControlWithTag(kCtrlRigMgr))
     v->SetTargetAndDrawRECTs(IRECT(0.f, 0.f, (float)PLUG_WIDTH, open ? newH - barH : kernamp::RackPanel::kH));
+  // The window background was attached at the rack size: without this the part below it is never painted (a magenta bar, 2026-12-18)
+  if (IControl* bgc = g->GetBackgroundControl()) bgc->SetTargetAndDrawRECTs(g->GetBounds());
   g->SetAllControlsDirty();
 }
 

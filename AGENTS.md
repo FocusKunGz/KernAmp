@@ -1262,3 +1262,7 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **右键选效果**：在链条的效果槽上右键 → 弹出菜单，列出固件 `ClassicTypes` 全部效果（平铺，当前的打勾），选中后 `PanelModel::SetType`（从 `StepType` 拆出来，新效果用固件默认值，一步 UNDO）。**这是我对"คลิกขวาเลือก stomp"的理解（换这个槽里的效果）**；左键仍是打开该槽。菜单对所有 8 个效果槽都出，没区分 Delay / Reverb 槽是否应只列各自的类型（和 TYPE 旋钮一样用同一张表）。
 - **底栏按钮颜色**：所有者说底栏（Import kaos.bin / Segments / Rig / Rig Manager …）是紫色。我看不到截图，**只能猜**是按钮底色偏蓝（`60,64,72`、边框 `80,84,94`）在中性灰的 Rig Manager 旁显得发紫，所以改成中性灰（`66,66,68` / `92,92,95` / `34,34,36`，含 RM Link / Live 关闭状态用的那个色值）。如果不是这个原因（例如是按下 / 悬停状态的颜色）要看截图再改。
 - **检查**：`RigManagerView.cpp`、`PanelModel.cpp` 用 iPlug2 固定版本头文件 `-fsyntax-only` 通过。**没有**：完整构建、`KernAmp.cpp` 编译、看过实际画面、右键菜单在宿主里的行为、拖动手感、`rack_e2e`。
+
+## 2026-12-18（更正）底栏"紫色"其实是品红色：窗口背景没跟着变高
+
+- 所有者给了截图：底栏背景是纯品红（不是按钮偏蓝）。原因：`AttachPanelBackground` 的背景控件按 rack 尺寸（440）创建，`SetRigMgrLayout` 里 `g->Resize` 把窗口加高后它的矩形没变，440 以下没人画，露出未清空的帧缓冲，底栏正好移到那里。现在 `SetRigMgrLayout` 末尾 `GetBackgroundControl()->SetTargetAndDrawRECTs(g->GetBounds())`。**上一节"按钮改中性灰"的猜测不对**（颜色改动保留但不是原因）。没编译 `KernAmp.cpp`，没看实际画面；这个原因是从截图和代码推断的（iPlug2 的 `GetBackgroundControl()` 是控件 0，已核对）。
