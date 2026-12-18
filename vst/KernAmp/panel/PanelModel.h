@@ -250,6 +250,7 @@ class PanelModel {
   std::string ViewIdFor(Module m) const;
   std::string SlotPath(const std::string& viewParam, int slot) const;
   bool ItemVisible(const ViewItem& it, int slot) const;
+  const ViewItem* SyncToggle(const View* v) const;
   void CollectPage(std::vector<const ViewItem*>& knobs, std::vector<const ViewItem*>& buttons, int& pages) const;
 
   const FirmwareUi* m_fw = nullptr;

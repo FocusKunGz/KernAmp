@@ -1315,3 +1315,9 @@ imported performance (`loadPerformance`), not just highlight its row.
 - **Option + 软旋钮 = Morph**：Rig Manager 模块页里，按住 Option（`mod.A`）拖动或滚动旋钮改的是该参数的 Morph 值（`RackEngine::EditMorphTarget`：写进 `m_morphTarget`，没有就新建，随后 `setMorph` 按当前 Morph 位置重发）。
   **不会被 STORE 写进文件**（`WriteKipr` 保留 rig 的 morph 半边原样），所以只是当前会话里的编辑；不算 rig 修改、不进 UNDO。离散参数按档走。
 - 检查：`FirmwareUi.cpp` / `RackEngine.cpp` / `PanelModel.cpp` `-fsyntax-only` 通过；`RigManagerView.cpp` 没有 iPlug2，未编译。没有跑 `rack_e2e`、没看画面、没在宿主里试。
+
+## 2026-12-18 Delay / Slicer：去掉 Tempo Sync 按钮，Time 旋钮转过头切到音符值（所有者要求，录屏：TwoTap Delay 的 Delay 1 Time / Delay 2 Ratio ↔ Note Value 1 / 2）
+
+- `PanelModel::SyncToggle(view)`：页面里有 time / note 双胞胎旋钮（参数名含 Notation / AsNote / AsTime）时，返回那个名字含 tempo / sync 的开关项。`CollectPage` 不再列出它（rack LCD 和 Rig Manager 都一样），`ItemVisible` 仍按它的值选显示哪一个旋钮（取代上面 2026-12-18 的"按键切换"）。
+- `TurnSoftKnob`：时间旋钮在最小值再往下转 → 开关置 1（音符值）；音符旋钮在最大值再往上转 → 置 0（回到 ms）。写的是同一个参数，算 rig 修改、可 UNDO。Slicer / Autopanner 的 To Tempo 开关同样被隐藏（它们的 Rate 也是这种双胞胎）。
+- 检查：`PanelModel.cpp` `-fsyntax-only` 通过；录屏（所有者）确认了页面里的参数 / 显示规则，但**没有固件资源，没跑 harness、没编译整个插件、没点过**。不确定：时间旋钮的参数名含 `AsTime`（若没有，边界切换不会触发）；Note Value 2 / Ratio 两个旋钮都会触发切换；转到边界需要再转一下才切。

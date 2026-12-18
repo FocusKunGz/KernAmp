@@ -263,6 +263,22 @@ std::string PanelModel::SlotPath(const std::string& p, int slot) const {
   return stompPath(slot, p.c_str() + from.size());
 }
 
+// The tempo-sync switch of a page that has time / note-value twin knobs, else null.
+const ViewItem* PanelModel::SyncToggle(const View* v) const {
+  if (!v) return nullptr;
+  bool twin = false;
+  for (const auto& o : v->items)
+    if (o.kind == "knob" && (o.param.find("Notation") != std::string::npos || o.param.find("AsNote") != std::string::npos || o.param.find("AsTime") != std::string::npos)) twin = true;
+  if (!twin) return nullptr;
+  for (const auto& o : v->items) {
+    if (o.kind != "togglebutton") continue;
+    std::string l;
+    for (char c : o.param + " " + o.text) l += (char)std::tolower((unsigned char)c);
+    if (l.find("tempo") != std::string::npos || l.find("sync") != std::string::npos) return &o;
+  }
+  return nullptr;
+}
+
 bool PanelModel::ItemVisible(const ViewItem& it, int slot) const {
   std::string e = it.visible;
   if (e.empty()) return true;
@@ -277,19 +293,14 @@ bool PanelModel::ItemVisible(const ViewItem& it, int slot) const {
     if (r >= 0) return neg ? r == 0 : r == 1;
   }
   // A time / note-value twin pair (delay Time vs Note Value, slicer Rate): which one shows follows the page's own tempo-sync switch
-  // (a toggle whose parameter or label says Tempo / Sync), whatever the expression is (owner, 2026-12-18: Tempo Sync on = note values).
+  // (2026-12-18: Tempo Sync on = note values; the switch itself is hidden, the knob turns across, see TurnSoftKnob).
   {
     const bool notation = it.param.find("Notation") != std::string::npos || it.param.find("AsNote") != std::string::npos;
     const bool timeTwin = it.param.find("AsTime") != std::string::npos;
     if (slot > 0 && (notation || timeTwin)) {
-      const View* v = m_fw->view(ViewIdFor(m_open));
-      for (const auto& o : (v ? v->items : std::vector<ViewItem>())) {
-        if (o.kind != "togglebutton") continue;
-        auto has = [&](const std::string& t) { std::string l; for (char c : t) l += (char)std::tolower((unsigned char)c); return l.find("tempo") != std::string::npos || l.find("sync") != std::string::npos; };
-        if (!has(o.param) && !has(o.text)) continue;
-        const int n = m_fw->nrpnFor(SlotPath(o.param, slot));
-        if (n < 0) continue;
-        return notation ? Value(n, 0) != 0 : Value(n, 0) == 0;
+      if (const ViewItem* o = SyncToggle(m_fw->view(ViewIdFor(m_open)))) {
+        const int n = m_fw->nrpnFor(SlotPath(o->param, slot));
+        if (n >= 0) return notation ? Value(n, 0) != 0 : Value(n, 0) == 0;
       }
     }
   }
@@ -306,7 +317,9 @@ void PanelModel::CollectPage(std::vector<const ViewItem*>& knobs, std::vector<co
   if (!v) return;
   const int slot = StompSlot(m_open);
   const int eqBlock = v->items.empty() ? -1 : v->items.front().block;   // tone-stack block of the amp page
+  const ViewItem* sync = slot > 0 ? SyncToggle(v) : nullptr;   // hidden: the twin knob turns across instead
   for (const auto& it : v->items) {
+    if (&it == sync) continue;
     if (m_open == Module::Eq && (eqBlock < 0 || it.block != eqBlock)) continue;
     if (m_open == Module::Amp && eqBlock >= 0 && it.block == eqBlock) continue;
     if (!ItemVisible(it, slot)) continue;
@@ -486,6 +499,22 @@ void PanelModel::PressSoftButton(int i) {
 void PanelModel::TurnSoftKnob(int i, double delta) {
   const int n = SoftKnobNrpn(i);
   if (n < 0) return;
+  // Tempo-sync twin knobs: turning the time knob down past its minimum switches to note values, turning the note knob up past its
+  // maximum switches back to time (owner, 2026-12-18: no sync button).
+  if (const int slot = StompSlot(m_open); slot > 0) {
+    if (const ViewItem* sw = SyncToggle(m_fw ? m_fw->view(ViewIdFor(m_open)) : nullptr)) {
+      const std::string path = m_fw->pathFor(n);
+      const bool note = path.find("Notation") != std::string::npos || path.find("AsNote") != std::string::npos;
+      const bool time = path.find("AsTime") != std::string::npos;
+      const int sn = m_fw->nrpnFor(SlotPath(sw->param, slot));
+      const ParamFormat* pf = m_fw->paramFormat(path);
+      if (sn >= 0 && pf && (note || time)) {
+        const int cur = Value(n, pf->def >= 0 ? pf->def : pf->center);
+        if (time && delta < 0 && cur <= pf->min && Value(sn, 0) == 0) { SetValue(sn, 1); m_semitoneAcc[(size_t)i] = 0; return; }
+        if (note && delta > 0 && cur >= pf->max && Value(sn, 0) != 0) { SetValue(sn, 0); m_semitoneAcc[(size_t)i] = 0; return; }
+      }
+    }
+  }
   if (const ParamFormat* semi = SemitoneFormat(n)) {
     // one step per semitone (72 over a full sweep); small movements add up until they make one
     double& acc = m_semitoneAcc[(size_t)i];
