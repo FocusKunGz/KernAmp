@@ -182,6 +182,7 @@ jobs:
 
   windows:
     name: Windows x64
+    if: false   # switched off 2026-12-19 (owner); remove this line to build Windows again. The release job needs this job, so tags do not publish while it is off.
     needs: version
     runs-on: windows-latest
     timeout-minutes: 90

@@ -1328,3 +1328,7 @@ imported performance (`loadPerformance`), not just highlight its row.
 - `RackEngine::ProfileChoices(cab)`：浏览文件夹里各 rig 的 amp / cab 名（`RigInfo::ampTag` / `cabTag`，取 `Stack/Amp/NameTag` / `Stack/Cabinet/NameTag`），每个名字一项（取第一个有它的 rig 的路径），按名字排序。`SwapProfile(path, cab)`：在已加载 rig 上用 `WriteKipr` 只替换那一半的 blob + `Stack/Amp/` 或 `Stack/Cabinet/` 开头的字符串（面板改动、字符串改动保留），再 `PreviewRig` 播放（不是文件 rig：STORE 只有 Store New Rig）。参数（Gain、Cab Shift 等）不换，仍是当前 rig 的。
 - `RigManagerView`：Amplifier / Cabinet 页左上的列表图标（hit 18）弹出菜单（平铺，没分类），选中即换。
 - 检查：`RackEngine.cpp` `-fsyntax-only` 通过；harness（`Kipr.cpp`）在两个真实 rig 上换 cab 的 blob：解析回来 0x31/0x41 = 源 rig、0x11/0x21 与参数不变、文件大小不变。**没有**：`RigManagerView.cpp` 编译（无 iPlug2）、跑真实引擎听声音（无固件）、`rack_e2e`、点击菜单。未知：cab 的其它部分（如 IR 以外的参数）是否也随 profile 走；菜单项在几百个 rig 时很长（没分页）；每次换都走 Preview，会丢掉 "Store Rig"（覆盖原文件）。
+
+## 2026-12-19 CI：Windows 构建暂时关闭（所有者要求）
+
+- `.github/workflows/build.yml` 的 `windows` 任务加了 `if: false`（要恢复就删这一行）。副作用：`release` 任务 `needs` 它，所以现在推 tag 不会发布 Release（被跳过）；要发布前先恢复 Windows 或改 `needs`。检查：YAML 能解析；没有跑 Actions。
