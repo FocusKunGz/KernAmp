@@ -1266,3 +1266,12 @@ imported performance (`loadPerformance`), not just highlight its row.
 ## 2026-12-18（更正）底栏"紫色"其实是品红色：窗口背景没跟着变高
 
 - 所有者给了截图：底栏背景是纯品红（不是按钮偏蓝）。原因：`AttachPanelBackground` 的背景控件按 rack 尺寸（440）创建，`SetRigMgrLayout` 里 `g->Resize` 把窗口加高后它的矩形没变，440 以下没人画，露出未清空的帧缓冲，底栏正好移到那里。现在 `SetRigMgrLayout` 末尾 `GetBackgroundControl()->SetTargetAndDrawRECTs(g->GetBounds())`。**上一节"按钮改中性灰"的猜测不对**（颜色改动保留但不是原因）。没编译 `KernAmp.cpp`，没看实际画面；这个原因是从截图和代码推断的（iPlug2 的 `GetBackgroundControl()` 是控件 0，已核对）。
+
+## 2026-12-18 Rig Manager 右键选效果：按类别分组（所有者要求：wah / drive / delay / reverb / mod 之类的分类）
+
+- **改了什么**：`FirmwareUi::typeFamily(typeId)`：取 Stomps.xml 里列出该类型的**最小**的 `<名字>ColorSet` 集合，去掉后缀并按驼峰加空格（"DelayColorSet" → "Delay"），都没有的归 "Other"。
+  `RigManagerView::chooseEffect` 的菜单现在按类别排：每组先一个不可选的标题（`kTitle`），组间分隔线，类别顺序 = `ClassicTypes` 里第一次出现的顺序，组内仍是固件列表顺序，当前效果打勾。仍是平铺菜单（不用子菜单）。
+- **为什么用 ColorSet**：这是固件数据里唯一现成的"效果家族"划分；类别名完全来自固件，仓库里没有内嵌名单。
+- **没验证（如实）**：我这里没有固件解包数据，**不知道实际有哪些 ColorSet、名字叫什么**（可能出现 "Gate" 之类的名字而不是 wah / drive；若多个集合重叠，取最小的可能不是所有者想要的分组）。
+  `RigManagerView.cpp` 用 iPlug2 头文件 `-fsyntax-only` 只剩环境相关的 2 个报错（`FONT_DESCRIPTOR_TYPE`，平台宏），没有来自这次改动的错误；`FirmwareUi.cpp` 语法通过。没有完整构建、没看过实际菜单。
+  如果分组不对，把菜单截图发来，再改成固定的分类表（按固件的 `ClassicTypes` 类型 id 范围或名字）。

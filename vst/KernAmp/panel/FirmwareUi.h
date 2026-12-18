@@ -83,6 +83,7 @@ class FirmwareUi {
   std::string typeName(int typeId) const;               // "" if unknown
   std::string typeAbbrev(int typeId) const;             // 4-letter LCD tag, "" if unknown
   bool typeInSet(int typeId, const std::string& set) const;
+  std::string typeFamily(int typeId) const;             // e.g. "Reverb": the smallest "*ColorSet" holding the type, "" if none
   uint32_t typeLedColor(int typeId) const;              // 0 if unknown (hardware LED drive value)
   uint32_t typeDisplayColor(int typeId) const;          // display backlight drive value
   // Colour to draw an effect's LED on screen: the nominal RGB table (the one the Stage's LEDs use),

@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
+#include <string>
+#include <vector>
 #include <utility>
 
 using namespace iplug;
@@ -719,7 +722,7 @@ void RigManagerView::OnTextEntryCompletion(const char* str, int valIdx) {
   SetDirty(false);
 }
 
-// Right-click menu: every effect type of the firmware's list (flat; sub-menus are not reliable across the hosts), the current one ticked.
+// Right-click menu: every effect type of the firmware's list, grouped under category headings (flat; sub-menus are not reliable across the hosts), the current one ticked.
 void RigManagerView::chooseEffect(RackButton slot) {
   const auto* types = m_engine.Firmware().listEntries("ClassicTypes");
   if (!types || types->empty()) return;
@@ -728,9 +731,22 @@ void RigManagerView::chooseEffect(RackButton slot) {
   if (pm.OpenModule() != ModuleOfButton(slot)) return;
   const int cur = pm.Value(pm.StompTypeNrpn(), 0);
   m_typeMenu.Clear();
-  for (const auto& t : *types)
-    m_typeMenu.AddItem(new IPopupMenu::Item(t.second.empty() ? "(empty)" : t.second.c_str(),
-                                            t.first == cur ? IPopupMenu::Item::kChecked : IPopupMenu::Item::kNoFlags, t.first));
+  // Grouped by category (headings are non-selectable titles): categories in the order the list first reaches them.
+  std::vector<std::string> cats;
+  std::map<std::string, std::vector<const std::pair<int, std::string>*>> byCat;
+  for (const auto& t : *types) {
+    std::string c = m_engine.Firmware().typeFamily(t.first);
+    if (c.empty()) c = "Other";
+    if (!byCat.count(c)) cats.push_back(c);
+    byCat[c].push_back(&t);
+  }
+  for (const auto& c : cats) {
+    if (m_typeMenu.NItems()) m_typeMenu.AddSeparator();
+    m_typeMenu.AddItem(new IPopupMenu::Item(c.c_str(), IPopupMenu::Item::kTitle, -1));
+    for (const auto* t : byCat[c])
+      m_typeMenu.AddItem(new IPopupMenu::Item(t->second.empty() ? "(empty)" : t->second.c_str(),
+                                              t->first == cur ? IPopupMenu::Item::kChecked : IPopupMenu::Item::kNoFlags, t->first));
+  }
   m_typeMenu.SetFunction([this](IPopupMenu* menu) {
     const IPopupMenu::Item* it = menu->GetChosenItem();
     if (!it) return;

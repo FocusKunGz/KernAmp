@@ -873,6 +873,25 @@ bool FirmwareUi::typeInSet(int typeId, const std::string& set) const {
   auto it = m_typeSets.find(set);
   return it != m_typeSets.end() && it->second.count(typeId);
 }
+// Effect category for menus: the most specific (smallest) "<Family>ColorSet" in Stomps.xml that lists the type,
+// with the suffix removed and CamelCase split ("DelayColorSet" -> "Delay"). Which sets exist comes from the firmware.
+std::string FirmwareUi::typeFamily(int typeId) const {
+  const std::string* best = nullptr;
+  size_t bestN = 0;
+  for (const auto& kv : m_typeSets) {
+    const std::string& n = kv.first;
+    if (n.size() <= 8 || n.compare(n.size() - 8, 8, "ColorSet") != 0 || !kv.second.count(typeId)) continue;
+    if (!best || kv.second.size() < bestN) { best = &n; bestN = kv.second.size(); }
+  }
+  if (!best) return std::string();
+  std::string out;
+  for (size_t i = 0; i + 8 < best->size(); ++i) {
+    const char c = (*best)[i];
+    if (i && c >= 'A' && c <= 'Z') out += ' ';
+    out += c;
+  }
+  return out;
+}
 // The colour tables (ColorSetLedType / ColorSetDisplayType / ColorSetSTKLedType, indexed by type id) have
 // 183 entries in 14.2.x: types 0..182. Effects added later have larger ids -- Ionosphere Reverb 183, Spring
 // Reverb 193 -- and got no colour, so their LED never lit and the rig page's effect chain showed them as off
