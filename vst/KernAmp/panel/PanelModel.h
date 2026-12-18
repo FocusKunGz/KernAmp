@@ -141,7 +141,7 @@ class PanelModel {
   void SetPage(int p) { m_page = std::max(0, p); Rebuild(); }
   // Every knob and switch of the open module, whatever the LCD page (the Rig Manager shows them all at once). Knob i / switch i
   // is soft knob / key i % 4 of page i / 4, so SetPage(i / 4) + the soft-knob calls act on it.
-  struct ModuleControl { std::string label, value; double v01 = 0; bool on = false; };
+  struct ModuleControl { std::string label, value; double v01 = 0; bool on = false; int nrpn = -1; };
   void ModuleControls(std::vector<ModuleControl>& knobs, std::vector<ModuleControl>& switches) const;
   Module OpenModule() const { return m_open; }
 
@@ -219,6 +219,7 @@ class PanelModel {
   bool CanToggleOnOff() const { return OnOffNrpn() >= 0; }   // the open module has an on/off switch
   bool OpenModuleOn() const { const int n = OnOffNrpn(); return n >= 0 && Value(n, 0) != 0; }
   double SoftKnobValue01(int i) const;
+  double Norm01(int nrpn, int value) const;   // a value of that parameter as a knob position 0..1
   double Knob01(int nrpn) const;
 
   // (nrpn, 14-bit value) writes the DSP should receive, in order; clears the queue.

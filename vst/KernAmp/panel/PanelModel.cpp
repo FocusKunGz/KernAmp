@@ -272,6 +272,23 @@ bool PanelModel::ItemVisible(const ViewItem& it, int slot) const {
     const int r = m_fw->selectedMatches(name, TypeOf(m_open));
     if (r >= 0) return neg ? r == 0 : r == 1;
   }
+  // A time / note-value twin pair (delay Time vs Note Value, slicer Rate): which one shows follows the page's own tempo-sync switch
+  // (a toggle whose parameter or label says Tempo / Sync), whatever the expression is (owner, 2026-12-18: Tempo Sync on = note values).
+  {
+    const bool notation = it.param.find("Notation") != std::string::npos || it.param.find("AsNote") != std::string::npos;
+    const bool timeTwin = it.param.find("AsTime") != std::string::npos;
+    if (slot > 0 && (notation || timeTwin)) {
+      const View* v = m_fw->view(ViewIdFor(m_open));
+      for (const auto& o : (v ? v->items : std::vector<ViewItem>())) {
+        if (o.kind != "togglebutton") continue;
+        auto has = [&](const std::string& t) { std::string l; for (char c : t) l += (char)std::tolower((unsigned char)c); return l.find("tempo") != std::string::npos || l.find("sync") != std::string::npos; };
+        if (!has(o.param) && !has(o.text)) continue;
+        const int n = m_fw->nrpnFor(SlotPath(o.param, slot));
+        if (n < 0) continue;
+        return notation ? Value(n, 0) != 0 : Value(n, 0) == 0;
+      }
+    }
+  }
   // Other conditions are not evaluated yet. Of a "X" / "!X" pair show the "X" branch, so mutually
   // exclusive alternatives (e.g. a time knob vs. its note-value twin) do not both appear.
   return !neg;
@@ -317,6 +334,7 @@ void PanelModel::ModuleControls(std::vector<ModuleControl>& knobs, std::vector<M
     c.value = m_fw->formatValue(path, ShownValue(n), &exact);
     if (!exact) c.value = "~" + c.value;
     c.v01 = Knob01(n);
+    c.nrpn = n;
     knobs.push_back(c);
   }
   for (const ViewItem* it : b) {
@@ -335,11 +353,17 @@ void PanelModel::ModuleControls(std::vector<ModuleControl>& knobs, std::vector<M
   }
 }
 
-double PanelModel::Knob01(int n) const {
+double PanelModel::Norm01(int n, int v) const {
   if (n < 0) return 0.0;
   if (const ParamFormat* semi = SemitoneFormat(n))
-    return std::max(0.0, std::min(1.0, double(ShownValue(n, semi->center) - semi->min) / (semi->max - semi->min)));
-  return ShownValue(n) / 16383.0;
+    return std::max(0.0, std::min(1.0, double(v - semi->min) / (semi->max - semi->min)));
+  return v / 16383.0;
+}
+
+double PanelModel::Knob01(int n) const {
+  if (n < 0) return 0.0;
+  const ParamFormat* semi = SemitoneFormat(n);
+  return Norm01(n, semi ? ShownValue(n, semi->center) : ShownValue(n));
 }
 
 void PanelModel::PressModule(Module m) {

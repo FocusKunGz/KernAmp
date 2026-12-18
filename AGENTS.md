@@ -1291,3 +1291,9 @@ imported performance (`loadPerformance`), not just highlight its row.
 - `RigManagerView::drawChain` 下半部分：左上列表图标 + 绿色效果名，右上电源图标（环 + 竖线，开 = 白，关 = 灰；点它 = On/Off，命中类型 10），每排旋钮后面一条深色底轨，旋钮上方标签、下方绿色数值；开关（Tempo Sync / Position 之类）改成同一网格里的发光按钮（标签在上，On/Off 在下），不再放在头部。旋钮和开关合在一起分两排。
 - 没做：Morph 条、锁图标、更多菜单、右侧滚动条、Kemper 标志、旋钮上的 Morph 点。
 - **没验证**：没编译、没看画面（尺寸 / 位置按截图估的），没点过。
+
+## 2026-12-18 Rig Manager 模块页补全（Morph 条 / 锁 / 更多菜单 / 滚动条 / Morph 点）+ Tempo Sync 切换 Time ↔ 音符（所有者要求，除 Kemper 标志外全做）
+
+- `RigManagerView::drawChain` 模块页：头部中间 Morph 条（红 = rig 的声音，蓝 = Morph 声音，拖动 = `RackEngine::SetMorphPosition`，新增的公开方法，先停掉渐变再 `setMorph`）；右边电源图标（原有）、锁（`ToggleLock`，开 = 绿）、"更多"圆点菜单（Copy / Paste / Undo / Redo，走 `HandleButton`）；每排固定 10 个，超过两排时右侧出现滚动条（滚轮在链条区域、点滚动条上 / 下半部 = 翻一排；`m_modScroll`，换模块归零）；rig 有 Morph 目标的旋钮在弧外画红点（rig 值）、蓝点（Morph 值）和蓝弧。`PanelModel::ModuleControl` 增加 `nrpn`，新增 `PanelModel::Norm01`（`Knob01` 改用它，结果不变）。没做：Kemper 标志（所有者明确不要）、Morph 条上的踏板图标、滚动条拖动。
+- **Tempo Sync**：`PanelModel::ItemVisible` 里，参数名含 `Notation` / `AsNote` 的旋钮 = 同步开时显示，含 `AsTime` 的 = 同步关时显示；同步开关取该页里参数名或标签含 Tempo / Sync 的 togglebutton（其值，`Value`）。这样 Delay 页打开 Tempo Sync 后 Time（ms）换成 Note Value，Slicer / Autopanner 的 Rate 也一样（取代 FirmwareUi 里"Rate 总显示音符那个"的限制说明）。**这个规则是猜的**：本机没有固件资源，没见过 Delay 页的实际可见条件和参数名，只是按 Slicer 的 `ModulationRateTremoloAsNotation / AsTime` 命名外推；如果 Delay 的参数名不含这些字样，效果不会变，需要用 `FirmwareUi` harness 看实际参数名。
+- **没验证**：`PanelModel.cpp` / `RackEngine.cpp` `-fsyntax-only` 通过；`RigManagerView.cpp` 本机没有 iPlug2，**没编译**；没看画面、没点过、没跑 `rack_e2e`。

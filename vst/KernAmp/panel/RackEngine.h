@@ -266,7 +266,8 @@ class RackEngine {
   int EffectButtonPage() const { return m_fxPage; }
   struct FxLed { bool on = false; uint32_t rgb = 0; };
   FxLed EffectButtonLed(int index) const;
-  int MorphPosition() const { return m_morphPos; }   // 0 = the rig's sound, 16383 = its morph sound
+  int MorphPosition() const { return m_morphPos; }
+  void SetMorphPosition(int p) { m_morphRamp.on = false; setMorph(p); }   // UI: the Rig Manager's morph bar   // 0 = the rig's sound, 16383 = its morph sound
   const std::map<int, int>& MorphTargets() const { return m_morphTarget; }
   // Pedal links (SYSTEM page; the firmware's System/MIDI/VolumePedal_to_Wah, PitchPedal_to_Wah, Morph_to_Wah,
   // Morph_to_Pitch). As a 4-digit string for the config ("0011" = the firmware's defaults); "" = defaults.

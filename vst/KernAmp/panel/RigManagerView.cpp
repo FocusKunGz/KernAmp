@@ -345,14 +345,29 @@ void RigManagerView::drawChain(IGraphics& g) {
     g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "click an effect in the chain to edit its knobs, right-click to change the effect", kr);
     return;
   }
-  // like the real Rig Manager's module editor: list icon + green effect name at the left, power icon at the right, a dark track
-  // behind each row of knobs, label above / value (green) below each knob, switches as lit buttons in the same grid.
+  // like the real Rig Manager's module editor: list icon + green effect name at the left, the morph bar in the middle, power /
+  // lock / more at the right, a dark track behind each row of knobs, label above / value (green) below each knob, switches as lit
+  // buttons in the same grid, a scroll bar at the far right, red / blue morph dots on the knobs the rig morphs.
   const IColor led(255, 84, 220, 150);
+  const IColor red(255, 214, 72, 60), blue(255, 60, 140, 214);
   for (int k = 0; k < 3; ++k) g.FillRoundRect(led, IRECT(kr.L + 14, kr.T + 9 + 5.f * k, kr.L + 30, kr.T + 12 + 5.f * k), 1.f);
   g.DrawText(IText(14.f, led, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
-             clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 330, 14).c_str(), IRECT(kr.L + 40, kr.T + 4, kr.L + 380, kr.T + 26));
+             clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 270, 14).c_str(), IRECT(kr.L + 40, kr.T + 4, kr.L + 320, kr.T + 26));
+  {  // morph bar: rig sound (red) .. morph sound (blue); drag to move the position
+    m_morphBar = IRECT(kr.MW() - 220, kr.T + 5, kr.MW() + 220, kr.T + 25);
+    g.FillRoundRect(IColor(255, 30, 30, 32), m_morphBar.GetPadded(3.f), 4.f);
+    const IRECT half = m_morphBar;
+    g.FillRect(IColor(255, 150, 60, 52), IRECT(half.L, half.T, half.MW(), half.B));
+    g.FillRect(IColor(255, 46, 92, 130), IRECT(half.MW(), half.T, half.R, half.B));
+    const float tx = m_morphBar.L + m_morphBar.W() * (float)m_engine.MorphPosition() / 16383.f;
+    g.FillRoundRect(IColor(255, 70, 70, 74), IRECT(tx - 6, m_morphBar.T - 4, tx + 6, m_morphBar.B + 4), 2.f);
+    g.DrawRoundRect(IColor(255, 170, 170, 176), IRECT(tx - 6, m_morphBar.T - 4, tx + 6, m_morphBar.B + 4), 2.f, nullptr, 1.f);
+    g.DrawText(IText(11.f, kDim, "Roboto-Regular", EAlign::Near, EVAlign::Middle), "Morph", IRECT(m_morphBar.L + 6, m_morphBar.T, m_morphBar.L + 60, m_morphBar.B));
+    m_hits.push_back({m_morphBar.GetPadded(8.f), 14, 0});
+  }
+  const float sbW = 8.f;
   if (m_engine.Model().CanToggleOnOff()) {   // power icon: ring with a bar, white when on
-    const IRECT sw(kr.R - 60, kr.T + 2, kr.R - 20, kr.T + 30);
+    const IRECT sw(kr.R - 190, kr.T + 2, kr.R - 150, kr.T + 30);
     const bool on = m_engine.Model().OpenModuleOn();
     const IColor pc = on ? IColor(255, 235, 235, 238) : IColor(255, 110, 110, 116);
     const float px = sw.MW(), py = sw.MH();
@@ -360,27 +375,64 @@ void RigManagerView::drawChain(IGraphics& g) {
     g.DrawLine(pc, px, py - 11, px, py - 2, nullptr, 2.2f);
     m_hits.push_back({sw, 10, 0});
   }
+  {  // lock: a padlock, lit when the module keeps its settings across rig changes
+    const IRECT lk(kr.R - 140, kr.T + 2, kr.R - 100, kr.T + 30);
+    const bool lockedNow = L.locked;
+    const IColor lc = lockedNow ? led : IColor(255, 110, 110, 116);
+    const float px = lk.MW(), py = lk.MH();
+    g.FillRoundRect(lc, IRECT(px - 8, py - 1, px + 8, py + 9), 2.f);
+    g.DrawArc(lc, px, py - 1, 5.f, -90.f, 90.f, nullptr, 2.f);
+    m_hits.push_back({lk, 15, 0});
+  }
+  {  // more: copy / paste / undo / redo
+    const IRECT mr(kr.R - 90, kr.T + 2, kr.R - 50, kr.T + 30);
+    g.FillCircle(IColor(255, 226, 228, 232), mr.MW(), mr.MH(), 12.f);
+    for (int k = -1; k <= 1; ++k) g.FillCircle(IColor(255, 40, 40, 42), mr.MW() + 6.f * k, mr.MH(), 1.8f);
+    m_hits.push_back({mr, 16, 0});
+  }
   std::vector<PanelModel::ModuleControl> knobs, switches;
   m_engine.Model().ModuleControls(knobs, switches);
   const size_t total = knobs.size() + switches.size();
-  const int perRow = std::max(10, ((int)total + 1) / 2);
-  const float kw = (kr.W() - 2 * kPad) / (float)perRow;
+  constexpr int perRow = 10;
+  const int rows = ((int)total + perRow - 1) / perRow, vis = 2;
+  if (m_modScrollMod != openMod) { m_modScrollMod = openMod; m_modScroll = 0; }
+  m_modScroll = std::max(0, std::min(m_modScroll, std::max(0, rows - vis)));
+  const float kw = (kr.W() - 2 * kPad - sbW - 6) / (float)perRow;
+  if (rows > vis) {   // scroll bar
+    const IRECT tr(kr.R - sbW - 4, kr.T + 36, kr.R - 4, kr.B - 8);
+    g.FillRoundRect(IColor(255, 44, 44, 46), tr, 3.f);
+    const float th = tr.H() * (float)vis / (float)rows, ty = tr.T + (tr.H() - th) * (float)m_modScroll / (float)(rows - vis);
+    g.FillRoundRect(IColor(255, 120, 120, 126), IRECT(tr.L, ty, tr.R, ty + th), 3.f);
+    m_hits.push_back({tr, 17, 0});
+  }
   const IText lab(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle);
-  for (int row = 0; (size_t)row * (size_t)perRow < total; ++row) {   // the dark track behind a row
+  for (int row = m_modScroll; row < std::min(rows, m_modScroll + vis); ++row) {   // the dark track behind a row
     const size_t n = std::min((size_t)perRow, total - (size_t)row * (size_t)perRow);
     if (n < 2) continue;
-    const float cy = kr.T + 30.f + (float)row * kKnobRowH + 38.f;
+    const float cy = kr.T + 30.f + (float)(row - m_modScroll) * kKnobRowH + 38.f;
     g.FillRect(IColor(255, 44, 44, 46), IRECT(kr.L + kPad + kw * 0.5f, cy - 12, kr.L + kPad + kw * ((float)n - 0.5f), cy + 12));
   }
-  for (size_t j = 0; j < total; ++j) {
+  const auto& mt = m_engine.MorphTargets();
+  for (size_t j = (size_t)m_modScroll * perRow; j < std::min(total, (size_t)(m_modScroll + vis) * perRow); ++j) {
     const bool isKnob = j < knobs.size();
     const float cx = kr.L + kPad + kw * ((float)(j % (size_t)perRow) + 0.5f);
-    const float top = kr.T + 30.f + (float)(j / (size_t)perRow) * kKnobRowH, cy = top + 38.f;
+    const float top = kr.T + 30.f + (float)((int)(j / (size_t)perRow) - m_modScroll) * kKnobRowH, cy = top + 38.f;
     const std::string& label = isKnob ? knobs[j].label : switches[j - knobs.size()].label;
     g.DrawText(lab, clip(label, kw - 6, 12).c_str(), IRECT(cx - kw / 2, top, cx + kw / 2, top + 16));
     std::string val;
     if (isKnob) {
       drawKnob(g, cx, cy, 18.f, knobs[j].v01, led);
+      auto it = mt.find(knobs[j].nrpn);
+      if (it != mt.end()) {   // red dot = the rig's value, blue dot = its morph value, a blue arc between
+        const double a = m_engine.Model().Norm01(knobs[j].nrpn, m_engine.Model().Value(knobs[j].nrpn, it->second)), b = m_engine.Model().Norm01(knobs[j].nrpn, it->second);
+        if (std::fabs(a - b) > 0.004) {
+          const float rr = 24.f, k = 3.14159265f / 180.f;
+          const float aa = -135.f + 270.f * (float)a, ab = -135.f + 270.f * (float)b;
+          g.DrawArc(blue, cx, cy, rr, std::min(aa, ab), std::max(aa, ab), nullptr, 2.f);
+          g.FillCircle(red, cx + rr * std::sin(aa * k), cy - rr * std::cos(aa * k), 3.f);
+          g.FillCircle(blue, cx + rr * std::sin(ab * k), cy - rr * std::cos(ab * k), 3.f);
+        }
+      }
       val = knobs[j].value;
       m_hits.push_back({IRECT(cx - 26, cy - 26, cx + 26, cy + 26), 12, (int)j});
     } else {
@@ -587,6 +639,10 @@ void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
         case 6: save(false); break;
         case 7: if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value); break;
                 case 10: m_engine.HandleButton(RackButton::OnOff); break;
+        case 14: m_dragMorph = true; setMorphFrom(x); break;
+        case 15: m_engine.ToggleLock(); break;
+        case 16: chooseMore(); return;
+        case 17: { const IRECT& tr = h.r; m_modScroll += y < tr.MH() ? -1 : 1; break; }
         case 13:   // chain power button: open that module if needed, then toggle it
           if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value);
           m_engine.HandleButton(RackButton::OnOff);
@@ -698,13 +754,36 @@ void RigManagerView::importFolder() {
   SetDirty(false);
 }
 
-void RigManagerView::OnMouseDrag(float, float, float, float dY, const IMouseMod&) {
+void RigManagerView::setMorphFrom(float x) {
+  m_engine.SetMorphPosition((int)std::lround(16383.0 * std::max(0.f, std::min(1.f, (x - m_morphBar.L) / m_morphBar.W()))));
+}
+
+void RigManagerView::chooseMore() {
+  m_moreMenu.Clear();
+  m_moreMenu.AddItem("Copy", 0);
+  m_moreMenu.AddItem("Paste", 1);
+  m_moreMenu.AddItem("Undo", 2);
+  m_moreMenu.AddItem("Redo", 3);
+  m_moreMenu.SetFunction([this](IPopupMenu* menu) {
+    const IPopupMenu::Item* it = menu->GetChosenItem();
+    if (!it) return;
+    static const RackButton kB[] = {RackButton::Copy, RackButton::Paste, RackButton::Undo, RackButton::Redo};
+    m_engine.HandleButton(kB[it->GetTag() & 3]);
+    SetDirty(false);
+  });
+  float mx, my;
+  GetUI()->GetMouseDownPoint(mx, my);
+  GetUI()->CreatePopupMenu(*this, m_moreMenu, mx, my);
+}
+
+void RigManagerView::OnMouseDrag(float x, float, float, float dY, const IMouseMod&) {
+  if (m_dragMorph) { setMorphFrom(x); SetDirty(false); return; }
   if (m_dragKnob < 0 || dY == 0.f) return;
   onPage(m_dragKnob, [&](int k) { m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + k), -dY / 150.0); });   // 150 px = the whole range
   SetDirty(false);
 }
 
-void RigManagerView::OnMouseUp(float, float, const IMouseMod&) { m_dragKnob = -1; }
+void RigManagerView::OnMouseUp(float, float, const IMouseMod&) { m_dragKnob = -1; m_dragMorph = false; }
 
 void RigManagerView::OnMouseWheel(float x, float y, const IMouseMod& mod, float d) {
   for (const auto& h : m_hits)
@@ -713,6 +792,7 @@ void RigManagerView::OnMouseWheel(float x, float y, const IMouseMod& mod, float 
       SetDirty(false);
       return;
     }
+  if (chainRect().Contains(x, y)) { m_modScroll -= d > 0 ? 1 : -1; SetDirty(false); return; }   // clamped when drawn
   m_scroll = std::max(0, std::min(m_scroll - (int)std::lround(d * 3), std::max(0, rowCount() - visibleRows())));
   SetDirty(false);
 }

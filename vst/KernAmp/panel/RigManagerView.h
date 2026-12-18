@@ -47,6 +47,8 @@ class RigManagerView : public iplug::igraphics::IControl {
   bool IsDirty() override;   // also when the loaded rig changed
 
  private:
+  void setMorphFrom(float x);
+  void chooseMore();
   void onPage(int idx, const std::function<void(int)>& f);   // act on knob / switch idx of the open module (all of it is one page here)
   void chooseEffect(RackButton slot);   // right-click menu: the effect in that slot
   iplug::igraphics::IPopupMenu m_typeMenu;
@@ -88,6 +90,11 @@ class RigManagerView : public iplug::igraphics::IControl {
   // 7 chain cell (value = RackButton), 8 page left, 9 page right, 10 on/off, 11 soft button (value = 0..3), 12 soft knob (value = 0..3)
   struct Hit { iplug::igraphics::IRECT r; int kind, value; };
   std::vector<Hit> m_hits;
+  int m_modScroll = 0;                        // first visible row of the open module's knobs
+  Module m_modScrollMod = Module::Count;
+  iplug::igraphics::IRECT m_morphBar;
+  bool m_dragMorph = false;
+  iplug::igraphics::IPopupMenu m_moreMenu;
   int m_dragKnob = -1;                        // the soft knob being dragged (0..3)
   std::chrono::steady_clock::time_point m_knobClickAt;   // a second press within 400 ms on a knob = back to the rig's value
   int m_knobClick = -1;
