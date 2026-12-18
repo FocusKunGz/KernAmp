@@ -475,8 +475,9 @@ void PanelModel::Rebuild() {
                            Module::X, Module::Mod, Module::Delay, Module::Reverb};
   for (int k = 0; k < 9; ++k) {
     L.chainLocked[(size_t)k] = m_locked[(size_t)order[k]];
-    if (order[k] == Module::Amp) { L.chainTag[(size_t)k] = str("Stack/Amp/NameTag"); L.chainOn[(size_t)k] = !stackMuted; continue; }
+    if (order[k] == Module::Amp) { L.chainTag[(size_t)k] = L.chainName[(size_t)k] = str("Stack/Amp/NameTag"); L.chainOn[(size_t)k] = !stackMuted; continue; }
     const int type = TypeOf(order[k]);
+    L.chainName[(size_t)k] = type ? m_fw->typeName(type) : std::string();
     L.chainTag[(size_t)k] = type ? m_fw->typeAbbrev(type) : m_fw->typeAbbrev(0);
     L.chainOn[(size_t)k] = s.moduleLed[(size_t)order[k]].on;
     L.chainEmpty[(size_t)k] = type == 0;

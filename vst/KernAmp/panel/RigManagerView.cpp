@@ -19,13 +19,31 @@ namespace {
 const IColor kBack(255, 58, 58, 60), kSide(255, 50, 50, 52), kTitle(255, 38, 38, 40), kHead(255, 46, 46, 48), kRowA(255, 66, 66, 68),
     kRowB(255, 61, 61, 63), kLine(255, 34, 34, 36), kText(255, 226, 228, 232), kDim(255, 158, 160, 166), kAccent(255, 255, 165, 0),
     kSel(255, 86, 86, 94), kCur(255, 84, 148, 92), kBtn(255, 78, 108, 84), kBtnOff(255, 64, 64, 66), kPill(255, 82, 82, 86);
-constexpr float kTitleH = 30, kSideW = 250, kDetW = 300, kTopH = 40, kColH = 26, kRowH = 26, kPad = 10, kStatusH = 34, kChainH = 86;
+constexpr float kTitleH = 30, kSideW = 250, kDetW = 300, kTopH = 40, kColH = 26, kRowH = 26, kPad = 10, kStatusH = 34, kChainH = 190, kCellsH = 86;   // chain strip (kCellsH) + the knob row under it
 
 // columns: label, share of the width, sort key (RackEngine sort code / 2; -1 = not sortable)
 struct Col { const char* label; float w; int key; };
 const Col kCols[] = {{"Name", 0.31f, 0}, {"Date", 0.17f, 2}, {"Author", 0.16f, 1}, {"Gain", 0.11f, 4}, {"Favorite", 0.07f, -1}, {"Amp Name", 0.18f, 3}};
 
 const float kPerfW[7] = {0.05f, 0.23f, 0.144f, 0.144f, 0.144f, 0.144f, 0.144f};   // Performances tab: #, name, 5 slots
+
+// the module a chain button opens (the cell is "already open" when the model shows it, so a click does not close it again)
+Module ModuleOfButton(RackButton b) {
+  switch (b) {
+    case RackButton::Input: return Module::Input;
+    case RackButton::StompA: return Module::StompA;
+    case RackButton::StompB: return Module::StompB;
+    case RackButton::StompC: return Module::StompC;
+    case RackButton::StompD: return Module::StompD;
+    case RackButton::Amp: return Module::Amp;
+    case RackButton::X: return Module::X;
+    case RackButton::Mod: return Module::Mod;
+    case RackButton::Delay: return Module::Delay;
+    case RackButton::Reverb: return Module::Reverb;
+    case RackButton::Output: return Module::Output;
+    default: return Module::Count;
+  }
+}
 
 std::string lower(std::string s) {
   for (auto& c : s) c = (char)tolower((unsigned char)c);
@@ -249,19 +267,42 @@ void RigManagerView::drawDetails(IGraphics& g) {
   kv("Gain", r.gain >= 0 ? fw.formatValue("Stack/Amp/Gain", r.gain) : std::string());
 }
 
-// the loaded rig's signal chain, like the strip of icons in Rig Manager: Rig, Input, Stomp A-D, Amp, X, Mod, Delay, Reverb, Output
+// A chicken-head knob: LED-style arc of the value, dark body, a pointer wide at the back and narrow at the tip (-135..+135 deg)
+static void drawKnob(IGraphics& g, float cx, float cy, float r, double v, const IColor& led) {
+  const float a0 = -135.f, a1 = 135.f;
+  v = std::max(0.0, std::min(1.0, v));
+  g.DrawArc(IColor(255, 40, 40, 42), cx, cy, r + 6, a0, a1, nullptr, 3.f);
+  if (v > 0.005) g.DrawArc(led, cx, cy, r + 6, a0, a0 + (a1 - a0) * (float)v, nullptr, 3.f);
+  g.FillCircle(IColor(255, 26, 26, 28), cx, cy, r);
+  g.DrawCircle(IColor(255, 96, 96, 102), cx, cy, r, nullptr, 1.2f);
+  const float a = (a0 + (a1 - a0) * (float)v) * 3.14159265f / 180.f;
+  const float dx = std::sin(a), dy = -std::cos(a), px = std::cos(a), py = std::sin(a);
+  const float bx = cx - dx * r * 0.35f, by = cy - dy * r * 0.35f, w = r * 0.26f;
+  g.FillTriangle(IColor(255, 232, 232, 236), cx + dx * r * 0.96f, cy + dy * r * 0.96f, bx + px * w, by + py * w, bx - px * w, by - py * w);
+}
+
+// the loaded rig's signal chain, like the strip of icons in Rig Manager: Rig, Input, Stomp A-D, Amp, X, Mod, Delay, Reverb, Output.
+// Under each effect the effect's name (Green Scream ...), not "Stomp B"; a click opens the module (the same page the rack panel
+// shows) and its soft knobs appear in the row under the strip.
 void RigManagerView::drawChain(IGraphics& g) {
   const IRECT cr = chainRect();
   g.FillRect(kTitle, cr);
   const PanelState& st = m_engine.Model().State();
   const LcdState& L = st.lcd;
-  struct Cell { std::string glyph, label; Module mod; int chain; };   // chain: index into LcdState::chain*, -1 = fixed
-  const Cell cells[] = {{"RIG", "Rig", Module::Rig, -1},        {"IN", "Input", Module::Input, -1},
-                        {"", "Stomp A", Module::StompA, 0},     {"", "Stomp B", Module::StompB, 1},
-                        {"", "Stomp C", Module::StompC, 2},     {"", "Stomp D", Module::StompD, 3},
-                        {"", "Amp / Cab", Module::Amp, 4},      {"", "X", Module::X, 5},
-                        {"", "Mod", Module::Mod, 6},            {"", "Delay", Module::Delay, 7},
-                        {"", "Reverb", Module::Reverb, 8},      {"OUT", "Output", Module::Output, -1}};
+  const Module openMod = m_engine.Model().OpenModule();
+  struct Cell { std::string glyph, label; Module mod; int chain; RackButton btn; bool clickable; };   // chain: index into LcdState::chain*, -1 = fixed
+  const Cell cells[] = {{"RIG", "Rig", Module::Rig, -1, RackButton::Rig, false},
+                        {"IN", "Input", Module::Input, -1, RackButton::Input, true},
+                        {"", "Stomp A", Module::StompA, 0, RackButton::StompA, true},
+                        {"", "Stomp B", Module::StompB, 1, RackButton::StompB, true},
+                        {"", "Stomp C", Module::StompC, 2, RackButton::StompC, true},
+                        {"", "Stomp D", Module::StompD, 3, RackButton::StompD, true},
+                        {"", "Amp / Cab", Module::Amp, 4, RackButton::Amp, true},
+                        {"", "X", Module::X, 5, RackButton::X, true},
+                        {"", "Mod", Module::Mod, 6, RackButton::Mod, true},
+                        {"", "Delay", Module::Delay, 7, RackButton::Delay, true},
+                        {"", "Reverb", Module::Reverb, 8, RackButton::Reverb, true},
+                        {"OUT", "Output", Module::Output, -1, RackButton::Output, true}};
   const float cw = cr.W() / 12.f;
   for (int i = 0; i < 12; ++i) {
     const Cell& c = cells[i];
@@ -276,12 +317,65 @@ void RigManagerView::drawChain(IGraphics& g) {
     if (open && !empty && on && rgb > 1) col = IColor(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     else if (amp && on) col = kText;
     g.FillRoundRect(amp ? IColor(255, 78, 78, 82) : IColor(255, 66, 66, 68), box, 5.f);
+    if (c.clickable && c.mod == openMod) g.DrawRoundRect(kAccent, box.GetPadded(2.f), 6.f, nullptr, 1.5f);
     std::string glyph = c.glyph;
     if (open) glyph = empty ? std::string("-") : L.chainTag[(size_t)c.chain];
     g.DrawText(IText(14.f, col, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(glyph, 58, 14).c_str(), box);
     if (open && !empty && !on) g.DrawLine(kDim, box.L + 6, box.B - 6, box.R - 6, box.T + 6, nullptr, 1.2f);
-    g.DrawText(IText(12.f, empty ? kDim : col, "Roboto-Regular", EAlign::Center, EVAlign::Middle), c.label.c_str(),
+    std::string label = c.label;
+    if (open && !empty && !L.chainName[(size_t)c.chain].empty() && !amp) label = L.chainName[(size_t)c.chain];
+    g.DrawText(IText(12.f, empty ? kDim : col, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(label, cw - 6, 12).c_str(),
                IRECT(cx - cw / 2, cr.T + 56, cx + cw / 2, cr.T + 76));
+    if (c.clickable) m_hits.push_back({IRECT(cx - cw / 2, cr.T, cx + cw / 2, cr.T + kCellsH), 7, (int)c.btn});
+  }
+
+  // the knob row of the open module: title, page arrows, on/off, four soft knobs (+ the page's soft-button switches)
+  const IRECT kr(cr.L, cr.T + kCellsH, cr.R, cr.B);
+  g.DrawLine(kLine, kr.L, kr.T, kr.R, kr.T, nullptr, 1.f);
+  if (openMod == Module::Count || L.home) {
+    g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "click an effect in the chain to edit its knobs", kr);
+    return;
+  }
+  const IColor led(255, 84, 220, 150);
+  const IText head(13.f, kText, "Roboto-Regular", EAlign::Near, EVAlign::Middle);
+  g.DrawText(head, clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 420, 13).c_str(), IRECT(kr.L + 14, kr.T + 4, kr.L + 440, kr.T + 26));
+  if (L.pages > 1) {   // < n/m >
+    const float x0 = kr.L + 460;
+    const IRECT lft(x0, kr.T + 4, x0 + 26, kr.T + 26), rgt(x0 + 80, kr.T + 4, x0 + 106, kr.T + 26);
+    for (const IRECT* r : {&lft, &rgt}) g.FillRoundRect(IColor(255, 68, 68, 72), *r, 4.f);
+    g.DrawText(IText(13.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), "<", lft);
+    g.DrawText(IText(13.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), ">", rgt);
+    g.DrawText(IText(12.f, kDim, "Roboto-Regular", EAlign::Center, EVAlign::Middle), L.subtitle.c_str(), IRECT(lft.R, lft.T, rgt.L, lft.B));
+    m_hits.push_back({lft, 8, 0});
+    m_hits.push_back({rgt, 9, 0});
+  }
+  if (m_engine.Model().CanToggleOnOff()) {
+    const IRECT sw(kr.R - kPad - 70, kr.T + 4, kr.R - kPad, kr.T + 26);
+    const bool on = m_engine.Model().OpenModuleOn();
+    g.FillRoundRect(on ? kBtn : kBtnOff, sw, 4.f);
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), on ? "On" : "Off", sw);
+    m_hits.push_back({sw, 10, 0});
+  }
+  const float kw = 150.f, x0 = kr.L + 40.f;
+  for (int i = 0; i < 4; ++i) {
+    if (L.knobLabel[(size_t)i].empty() || m_engine.Model().SoftKnobNrpn(i) < 0) continue;
+    const float cx = x0 + kw * ((float)i + 0.5f), cy = kr.T + 74.f;
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(L.knobLabel[(size_t)i], kw - 8, 12).c_str(),
+               IRECT(cx - kw / 2, kr.T + 32, cx + kw / 2, kr.T + 48));
+    drawKnob(g, cx, cy, 22.f, m_engine.Model().SoftKnobValue01(i), led);
+    g.DrawText(IText(12.f, led, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(L.knobValue[(size_t)i], kw - 8, 12).c_str(),
+               IRECT(cx - kw / 2, kr.T + 106, cx + kw / 2, kr.T + 124));
+    m_hits.push_back({IRECT(cx - 30, cy - 30, cx + 30, cy + 30), 12, i});
+  }
+  // the page's soft buttons (switches such as Position / Freeze), to the right of the knobs
+  float bx = x0 + kw * 4 + 30;
+  for (int i = 0; i < 4; ++i) {
+    if (L.softButton[(size_t)i].empty() || m_engine.Model().SoftButtonNrpn(i) < 0) continue;
+    const IRECT b(bx, kr.T + 60, bx + 110, kr.T + 88);
+    g.FillRoundRect(L.softButtonOn[(size_t)i] ? kBtn : kBtnOff, b, 5.f);
+    g.DrawText(IText(12.f, kText, "Roboto-Regular", EAlign::Center, EVAlign::Middle), clip(L.softButton[(size_t)i], 100, 12).c_str(), b);
+    m_hits.push_back({b, 11, i});
+    bx += 120;
   }
 }
 
@@ -459,6 +553,23 @@ void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
         case 4: importPerformance(); return;
         case 5: save(true); break;
         case 6: save(false); break;
+        case 7: if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value); break;
+        case 8: m_engine.HandleButton(RackButton::PageLeft); break;
+        case 9: m_engine.HandleButton(RackButton::PageRight); break;
+        case 10: m_engine.HandleButton(RackButton::OnOff); break;
+        case 11: m_engine.HandleButton((RackButton)((int)RackButton::Soft1 + h.value)); break;
+        case 12: {
+          const auto now = std::chrono::steady_clock::now();
+          if (m_knobClick == h.value && now - m_knobClickAt < std::chrono::milliseconds(400)) {
+            m_engine.ResetKnob((RackKnob)((int)RackKnob::Soft1 + h.value));
+            m_knobClick = -1;
+          } else {
+            m_knobClick = h.value;
+            m_knobClickAt = now;
+            m_dragKnob = h.value;
+          }
+          break;
+        }
       }
       refresh();
       SetDirty(false);
@@ -553,7 +664,21 @@ void RigManagerView::importFolder() {
   SetDirty(false);
 }
 
+void RigManagerView::OnMouseDrag(float, float, float, float dY, const IMouseMod&) {
+  if (m_dragKnob < 0 || dY == 0.f) return;
+  m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + m_dragKnob), -dY / 150.0);   // 150 px = the whole range
+  SetDirty(false);
+}
+
+void RigManagerView::OnMouseUp(float, float, const IMouseMod&) { m_dragKnob = -1; }
+
 void RigManagerView::OnMouseWheel(float x, float y, const IMouseMod& mod, float d) {
+  for (const auto& h : m_hits)
+    if (h.kind == 12 && h.r.Contains(x, y)) {
+      m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + h.value), d * 0.02);
+      SetDirty(false);
+      return;
+    }
   m_scroll = std::max(0, std::min(m_scroll - (int)std::lround(d * 3), std::max(0, rowCount() - visibleRows())));
   SetDirty(false);
 }

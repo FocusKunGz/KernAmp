@@ -350,7 +350,7 @@ void KernAmp::ToggleDspInfo()
 // opening it makes the window taller, closing it gives the rack size back (owner, 2026-12-17). Only the design height
 // changes (width stays 1400, so the scale is kept; it is lowered if the taller window would not fit the screen). The
 // bottom bar moves down with the new bottom edge, the rack panel is hidden under the view.
-static constexpr int kRigMgrDesignH = 780;
+static constexpr int kRigMgrDesignH = 884;
 
 void KernAmp::SetRigMgrLayout(bool open)
 {

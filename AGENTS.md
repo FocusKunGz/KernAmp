@@ -1248,3 +1248,10 @@ imported performance (`loadPerformance`), not just highlight its row.
   `KernAmp.cpp` / `KernAmp.h` **没有编译**（Linux 上过不了 IPlugTimer 的平台检查）：只核对了用到的 iPlug2 接口都存在（`IRECT::GetTranslated`、`IControl::GetRECT`、`SetTargetAndDrawRECTs`、`IGraphics::GetDrawScale`）。
   **没有**：完整构建、看过实际画面（坐标、字号、颜色都是按截图估的，可能要微调）、在宿主里测窗口放大 / 缩回（VST3 宿主是否接受高度变化、REAPER / Logic 里窗口是否跟着变、`EditorResizeFromUI` 的实际表现）、旧界面测试脚本（`tests/uitest/*.txt` 里点 Rig Manager 的坐标已经变了，没改）。
 - 改动的文件：`KernAmp.{h,cpp}`、`config.h`、`panel/RigManagerView.{h,cpp}`。
+
+## 2026-12-18 Rig Manager：chain 显示效果名 + 软旋钮（所有者：Stomp A..Reverb 改成用的效果名，并能像真机一样转旋钮；旋钮要"鸡头"样式）
+
+- **改了什么**：`LcdState::chainName`（`PanelModel::Rebuild`：`FirmwareUi::typeName`，放大器用 NameTag，空槽为空）；`RigManagerView::drawChain` 里每格下面的标签从 "Stomp B" 改成效果全名（超宽截断 `..`，空槽 / 固定格仍是原标签）。点击一格 = `RackEngine::HandleButton`（和面板上的键同一条路径，面板也跟着打开该模块；已打开的不会再点一次关掉），当前模块的格子有橙色框。链条下面新增一行（`kChainH` 86 → 190）：模块名、页码 `< n/m >`、On/Off、4 个软旋钮（鸡头旋钮：LED 弧 + 暗色旋钮体 + 后宽前窄的指针；上下拖动 150 px = 全范围，滚轮，400 ms 内再按一次 = `ResetKnob` 回到 rig 载入时的值）、该页的软键开关（Position / Freeze 之类）。旋钮走 `HandleKnob(Soft1..4)`，所以撤销 / 重做、算 rig 修改、LCD 弹出都和面板一致。窗口设计高度 780 → 884（`kRigMgrDesignH`、`PLUG_MAX_HEIGHT`），表格高度不变。
+- **限制（如实）**：一次只显示当前页的 4 个旋钮（模型一次只开一页），真机截图是整个模块一屏；要看其它参数用 `<` `>` 翻页。Rig 格不可点。
+- **检查**：`RigManagerView.cpp` 用 iPlug2 固定版本头文件 + VST3 接口头 `-fsyntax-only` 通过；`PanelModel.cpp` 语法通过。**没有**：完整构建、看过实际画面（坐标 / 旋钮大小是估的）、宿主里测窗口高度、`rack_e2e`、拖动手感。`tests/uitest` 里点 Rig Manager 的坐标仍是旧的。
+- 改动的文件：`panel/PanelModel.{h,cpp}`、`panel/RigManagerView.{h,cpp}`、`KernAmp.cpp`、`config.h`。

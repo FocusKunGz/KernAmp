@@ -42,6 +42,7 @@ struct LcdState {
   std::array<bool, 4> softButtonOn{};
   std::array<uint8_t, 4> softIcon{};     // tab icon: 0 none, 1 filter (eye), 2 sort
   std::array<std::string, 9> chainTag;   // home: A B C D | stack | X MOD DLY REV
+  std::array<std::string, 9> chainName;  // the effect type's full name ("" = empty slot; the amp: its tag) -- Rig Manager's chain strip
   std::array<bool, 9> chainOn{};
   std::array<bool, 9> chainEmpty{};      // no effect in that slot
   std::array<bool, 9> chainLocked{};     // module locked (kept across rig changes)
