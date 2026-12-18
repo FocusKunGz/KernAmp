@@ -877,6 +877,32 @@ bool FirmwareUi::typeInSet(int typeId, const std::string& set) const {
 // Effect category for menus: the most specific (smallest) "<Family>ColorSet" in Stomps.xml that lists the type,
 // with the suffix removed and CamelCase split ("DelayColorSet" -> "Delay"). Which sets exist comes from the firmware.
 std::string FirmwareUi::typeFamily(int typeId) const {
+  {   // the categories of the Rig Manager's effect list (owner's list from the iPad app, 2026-12-18); names in "( )" are hidden legacy types
+    static const char* const kCats[][2] = {
+      {"Wah", "wah wah|wah low pass|wah high pass|wah vowel filter|wah phaser|wah flanger|wah rate reducer|wah ring modulator|wah freq shifter|wah formant shift"},
+      {"Distortion", "kemper drive|green scream|plus ds|one ds|muffin|mouse|full oc|kemper fuzz|metal ds"},
+      {"Booster", "treble booster|lead booster|pure booster|wah pedal booster"},
+      {"Shaper", "bit shaper|octa shaper|soft shaper|hard shaper|wave shaper"},
+      {"Equalizer", "graphic equalizer|studio equalizer|metal equalizer|acoustic simulator|stereo widener|phase widener|delay widener|double tracker"},
+      {"Compressor", "compressor|auto swell"},
+      {"Noise Gate", "noise gate 2:1|noise gate 4:1"},
+      {"Chorus", "vintage chorus|hyper chorus|air chorus|micro pitch|vibrato|rotary speaker|tremolo"},
+      {"Phaser", "phaser|phaser vibe|phaser oneway"},
+      {"Flanger", "flanger|flanger oneway"},
+      {"Pitch Shifter", "transpose|pedal pitch|pedal vinyl stop|chromatic pitch|harmonic pitch|analog octaver"},
+      {"Delay", "single delay|dual delay|two tap delay|serial twotap delay|rhythm delay|quad delay|legacy delay"},
+      {"Pitch Delay", "crystal delay|loop pitch delay|freq shifter delay|dual chromatic|dual harmonic|dual crystal|dual loop pitch|melody chromatic|melody harmonic|quad chromatic|quad harmonic"},
+      {"Reverb", "spring reverb|natural reverb|easy reverb|echo reverb|cirrus reverb|formant reverb|ionosphere reverb|space|legacy reverb"},
+      {"Loop", "loop mono|loop stereo|loop distortion"},
+    };
+    std::string nm;
+    for (char c : typeName(typeId)) if (c != '(' && c != ')') nm += (char)std::tolower((unsigned char)c);
+    if (!nm.empty())
+      for (const auto& c : kCats) {
+        const std::string list = std::string("|") + c[1] + "|";
+        if (list.find("|" + nm + "|") != std::string::npos) return c[0];
+      }
+  }
   const std::string* best = nullptr;
   size_t bestN = 0;
   for (const auto& kv : m_typeSets) {

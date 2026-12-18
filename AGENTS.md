@@ -1307,3 +1307,11 @@ imported performance (`loadPerformance`), not just highlight its row.
 
 - `FirmwareUi::typeFamily`：没有 `*ColorSet` 时，改按效果名里的关键词归类：Wah / Reverb / Delay / Pitch / Dynamics / EQ / Filter / Modulation / Distortion（顺序即优先级，先匹配先用）；还匹配不上才返回空（菜单里叫 Other）。短词（ds、eq、comp）整词匹配。
 - **没验证**：本机没有固件资源，不知道 Other 里到底是哪些效果；关键词是按 Kemper 效果名的记忆写的（Wah、Green Scream、Plus DS、Rhythm Delay、Hall Reverb……），可能有错分（例如 "Space" 归 Modulation，"Looper" 归 Delay 是猜的）。仅 `-fsyntax-only`。要精确就把 Other 里的效果名列表发来，改成固定表。
+
+## 2026-12-18 Rig Manager：效果分类改成固定表 / Option + 软旋钮 = 编辑 Morph 值（所有者要求）
+
+- **分类**（取代上面"按名字关键词归类"的猜测）：`FirmwareUi::typeFamily` 先查一张固定表（所有者从 iPad Rig Manager 抄来的列表：Wah / Distortion / Booster / Shaper / Equalizer / Compressor / Noise Gate / Chorus / Phaser / Flanger / Pitch Shifter / Delay / Pitch Delay / Reverb / Loop），
+  按效果名（小写、去括号）整串匹配；表里没有的才回退到原来的 ColorSet / 关键词。名字取自固件 `typeName`，若固件里的拼写和列表不同（例如 "Noise Gate 2:1"）就匹配不上、落到回退。
+- **Option + 软旋钮 = Morph**：Rig Manager 模块页里，按住 Option（`mod.A`）拖动或滚动旋钮改的是该参数的 Morph 值（`RackEngine::EditMorphTarget`：写进 `m_morphTarget`，没有就新建，随后 `setMorph` 按当前 Morph 位置重发）。
+  **不会被 STORE 写进文件**（`WriteKipr` 保留 rig 的 morph 半边原样），所以只是当前会话里的编辑；不算 rig 修改、不进 UNDO。离散参数按档走。
+- 检查：`FirmwareUi.cpp` / `RackEngine.cpp` / `PanelModel.cpp` `-fsyntax-only` 通过；`RigManagerView.cpp` 没有 iPlug2，未编译。没有跑 `rack_e2e`、没看画面、没在宿主里试。

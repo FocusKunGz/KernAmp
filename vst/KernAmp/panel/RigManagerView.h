@@ -47,6 +47,7 @@ class RigManagerView : public iplug::igraphics::IControl {
   bool IsDirty() override;   // also when the loaded rig changed
 
  private:
+  bool morphEdit(int idx, double d01);
   void setMorphFrom(float x);
   void chooseMore();
   void onPage(int idx, const std::function<void(int)>& f);   // act on knob / switch idx of the open module (all of it is one page here)

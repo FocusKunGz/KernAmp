@@ -267,6 +267,7 @@ class RackEngine {
   struct FxLed { bool on = false; uint32_t rgb = 0; };
   FxLed EffectButtonLed(int index) const;
   int MorphPosition() const { return m_morphPos; }
+  void EditMorphTarget(int nrpn, double delta01);   // UI: Option + soft knob in the Rig Manager: moves the parameter's Morph value
   void SetMorphPosition(int p) { m_morphRamp.on = false; setMorph(p); }   // UI: the Rig Manager's morph bar   // 0 = the rig's sound, 16383 = its morph sound
   const std::map<int, int>& MorphTargets() const { return m_morphTarget; }
   // Pedal links (SYSTEM page; the firmware's System/MIDI/VolumePedal_to_Wah, PitchPedal_to_Wah, Morph_to_Wah,
@@ -483,6 +484,7 @@ class RackEngine {
   // Morph (CC 11 pedal, CC 80 button): done by the ARM, not the DSP -- Access::LogicEngine::Parameter::GetMorphedValueRaw
   // (0xA00CA1F8): value = base + (((morph - base) * position + 0x2000) >> 14), position 0..16383; the result goes to the
   // DSP like any write. The rig's morph targets (func 8 blocks, KiprRig::morph) where they differ from the parameter.
+  double m_morphAcc = 0;               // fractional steps of EditMorphTarget
   std::map<int, int> m_morphTarget;   // nrpn -> morph value
   int m_morphPos = 0;
   struct MorphRamp { bool on = false; int from = 0, to = 0; double seconds = 0; std::chrono::steady_clock::time_point start; } m_morphRamp;

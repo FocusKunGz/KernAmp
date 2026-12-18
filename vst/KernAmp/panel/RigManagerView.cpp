@@ -776,9 +776,19 @@ void RigManagerView::chooseMore() {
   GetUI()->CreatePopupMenu(*this, m_moreMenu, mx, my);
 }
 
-void RigManagerView::OnMouseDrag(float x, float, float, float dY, const IMouseMod&) {
+// Option + a soft knob edits that parameter's Morph value instead of its own
+bool RigManagerView::morphEdit(int idx, double d01) {
+  std::vector<PanelModel::ModuleControl> k, sw;
+  m_engine.Model().ModuleControls(k, sw);
+  if (idx < 0 || idx >= (int)k.size() || k[idx].nrpn < 0) return false;
+  m_engine.EditMorphTarget(k[idx].nrpn, d01);
+  return true;
+}
+
+void RigManagerView::OnMouseDrag(float x, float, float, float dY, const IMouseMod& mod) {
   if (m_dragMorph) { setMorphFrom(x); SetDirty(false); return; }
   if (m_dragKnob < 0 || dY == 0.f) return;
+  if (mod.A && morphEdit(m_dragKnob, -dY / 150.0)) { SetDirty(false); return; }
   onPage(m_dragKnob, [&](int k) { m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + k), -dY / 150.0); });   // 150 px = the whole range
   SetDirty(false);
 }
@@ -788,6 +798,7 @@ void RigManagerView::OnMouseUp(float, float, const IMouseMod&) { m_dragKnob = -1
 void RigManagerView::OnMouseWheel(float x, float y, const IMouseMod& mod, float d) {
   for (const auto& h : m_hits)
     if (h.kind == 12 && h.r.Contains(x, y)) {
+      if (mod.A && morphEdit(h.value, d * 0.02)) { SetDirty(false); return; }
       onPage(h.value, [&](int k) { m_engine.HandleKnob((RackKnob)((int)RackKnob::Soft1 + k), d * 0.02); });
       SetDirty(false);
       return;

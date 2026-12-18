@@ -1802,6 +1802,23 @@ void RackEngine::setMorph(int pos) {
   pushUnsent();
 }
 
+// Option + soft knob: edit the Morph value of a parameter (it becomes a morph target if it had none). Not written by STORE:
+// WriteKipr keeps the rig file's morph half as it was.
+void RackEngine::EditMorphTarget(int n, double d01) {
+  const std::string path = m_fw.pathFor(n);
+  const ParamFormat* f = path.empty() ? nullptr : m_fw.paramFormat(path);
+  const int lo = f ? f->min : 0, hi = f ? f->max : 16383;
+  if (hi <= lo) return;
+  m_morphAcc += d01 * (double)(hi - lo);
+  const int step = (int)m_morphAcc;
+  m_morphAcc -= step;
+  if (!step) return;
+  auto it = m_morphTarget.find(n);
+  const int cur = it != m_morphTarget.end() ? it->second : m_panel.Value(n, f && f->def >= 0 ? f->def : lo);
+  m_morphTarget[n] = std::max(lo, std::min(hi, cur + step));
+  setMorph(m_morphPos);
+}
+
 // Patch/MorphRampRise / Fall: an index 0..115 into the firmware's RiseFallListTime ("0 s" .. "32.0 s")
 double RackEngine::morphRampSeconds(bool rise) const {
   const char* path = rise ? "Patch/MorphRampRise_AsTime" : "Patch/MorphRampFall_AsTime";
