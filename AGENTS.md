@@ -1248,3 +1248,87 @@ imported performance (`loadPerformance`), not just highlight its row.
   `KernAmp.cpp` / `KernAmp.h` **没有编译**（Linux 上过不了 IPlugTimer 的平台检查）：只核对了用到的 iPlug2 接口都存在（`IRECT::GetTranslated`、`IControl::GetRECT`、`SetTargetAndDrawRECTs`、`IGraphics::GetDrawScale`）。
   **没有**：完整构建、看过实际画面（坐标、字号、颜色都是按截图估的，可能要微调）、在宿主里测窗口放大 / 缩回（VST3 宿主是否接受高度变化、REAPER / Logic 里窗口是否跟着变、`EditorResizeFromUI` 的实际表现）、旧界面测试脚本（`tests/uitest/*.txt` 里点 Rig Manager 的坐标已经变了，没改）。
 - 改动的文件：`KernAmp.{h,cpp}`、`config.h`、`panel/RigManagerView.{h,cpp}`。
+
+## 2026-12-18 Rig Manager：chain 显示效果名 + 软旋钮（所有者：Stomp A..Reverb 改成用的效果名，并能像真机一样转旋钮；旋钮要"鸡头"样式）
+
+- **改了什么**：`LcdState::chainName`（`PanelModel::Rebuild`：`FirmwareUi::typeName`，放大器用 NameTag，空槽为空）；`RigManagerView::drawChain` 里每格下面的标签从 "Stomp B" 改成效果全名（超宽截断 `..`，空槽 / 固定格仍是原标签）。点击一格 = `RackEngine::HandleButton`（和面板上的键同一条路径，面板也跟着打开该模块；已打开的不会再点一次关掉），当前模块的格子有橙色框。链条下面新增一行（`kChainH` 86 → 190）：模块名、页码 `< n/m >`、On/Off、4 个软旋钮（鸡头旋钮：LED 弧 + 暗色旋钮体 + 后宽前窄的指针；上下拖动 150 px = 全范围，滚轮，400 ms 内再按一次 = `ResetKnob` 回到 rig 载入时的值）、该页的软键开关（Position / Freeze 之类）。旋钮走 `HandleKnob(Soft1..4)`，所以撤销 / 重做、算 rig 修改、LCD 弹出都和面板一致。窗口设计高度 780 → 884（`kRigMgrDesignH`、`PLUG_MAX_HEIGHT`），表格高度不变。
+- **限制（如实）**：一次只显示当前页的 4 个旋钮（模型一次只开一页），真机截图是整个模块一屏；要看其它参数用 `<` `>` 翻页。Rig 格不可点。
+- **检查**：`RigManagerView.cpp` 用 iPlug2 固定版本头文件 + VST3 接口头 `-fsyntax-only` 通过；`PanelModel.cpp` 语法通过。**没有**：完整构建、看过实际画面（坐标 / 旋钮大小是估的）、宿主里测窗口高度、`rack_e2e`、拖动手感。`tests/uitest` 里点 Rig Manager 的坐标仍是旧的。
+- 改动的文件：`panel/PanelModel.{h,cpp}`、`panel/RigManagerView.{h,cpp}`、`KernAmp.cpp`、`config.h`。
+
+## 2026-12-18 Rig Manager：模块的所有旋钮一页显示 / 右键选效果 / 底栏按钮改中性灰（所有者要求，**取代上一节"一次只显示当前页、`<` `>` 翻页"的说法**）
+
+- **一页显示**：`PanelModel::ModuleControls(knobs, switches)` 返回打开模块的全部旋钮 / 开关（不管 LCD 页）；`RigManagerView::drawChain` 的下半部分改成：标题 + On/Off + 开关药丸一行，下面最多两排旋钮（每排 `max(10, ceil(n/2))` 个，旋钮 r = 18）。去掉了 `< n/m >` 翻页和旧的软键位置。旋钮 / 开关 i 在引擎里是第 `i/4` 页的软旋钮 `i%4`：`RigManagerView::onPage` 临时 `PanelModel::SetPage(i/4)`，调用原来的 `HandleKnob` / `ResetKnob` / `HandleButton(Soft)`，再把页码还原（所以撤销、改动标记、LCD 弹出都和面板一致，rack 的页码不变）。窗口设计高度 884 → 964（`kChainH` 190 → 270），`PLUG_MAX_HEIGHT` 同步。旋钮超过 20 个时第 21 个起会被画在第二排之外（没做第三排）。
+- **右键选效果**：在链条的效果槽上右键 → 弹出菜单，列出固件 `ClassicTypes` 全部效果（平铺，当前的打勾），选中后 `PanelModel::SetType`（从 `StepType` 拆出来，新效果用固件默认值，一步 UNDO）。**这是我对"คลิกขวาเลือก stomp"的理解（换这个槽里的效果）**；左键仍是打开该槽。菜单对所有 8 个效果槽都出，没区分 Delay / Reverb 槽是否应只列各自的类型（和 TYPE 旋钮一样用同一张表）。
+- **底栏按钮颜色**：所有者说底栏（Import kaos.bin / Segments / Rig / Rig Manager …）是紫色。我看不到截图，**只能猜**是按钮底色偏蓝（`60,64,72`、边框 `80,84,94`）在中性灰的 Rig Manager 旁显得发紫，所以改成中性灰（`66,66,68` / `92,92,95` / `34,34,36`，含 RM Link / Live 关闭状态用的那个色值）。如果不是这个原因（例如是按下 / 悬停状态的颜色）要看截图再改。
+- **检查**：`RigManagerView.cpp`、`PanelModel.cpp` 用 iPlug2 固定版本头文件 `-fsyntax-only` 通过。**没有**：完整构建、`KernAmp.cpp` 编译、看过实际画面、右键菜单在宿主里的行为、拖动手感、`rack_e2e`。
+
+## 2026-12-18（更正）底栏"紫色"其实是品红色：窗口背景没跟着变高
+
+- 所有者给了截图：底栏背景是纯品红（不是按钮偏蓝）。原因：`AttachPanelBackground` 的背景控件按 rack 尺寸（440）创建，`SetRigMgrLayout` 里 `g->Resize` 把窗口加高后它的矩形没变，440 以下没人画，露出未清空的帧缓冲，底栏正好移到那里。现在 `SetRigMgrLayout` 末尾 `GetBackgroundControl()->SetTargetAndDrawRECTs(g->GetBounds())`。**上一节"按钮改中性灰"的猜测不对**（颜色改动保留但不是原因）。没编译 `KernAmp.cpp`，没看实际画面；这个原因是从截图和代码推断的（iPlug2 的 `GetBackgroundControl()` 是控件 0，已核对）。
+
+## 2026-12-18 Rig Manager 右键选效果：按类别分组（所有者要求：wah / drive / delay / reverb / mod 之类的分类）
+
+- **改了什么**：`FirmwareUi::typeFamily(typeId)`：取 Stomps.xml 里列出该类型的**最小**的 `<名字>ColorSet` 集合，去掉后缀并按驼峰加空格（"DelayColorSet" → "Delay"），都没有的归 "Other"。
+  `RigManagerView::chooseEffect` 的菜单现在按类别排：每组先一个不可选的标题（`kTitle`），组间分隔线，类别顺序 = `ClassicTypes` 里第一次出现的顺序，组内仍是固件列表顺序，当前效果打勾。仍是平铺菜单（不用子菜单）。
+- **为什么用 ColorSet**：这是固件数据里唯一现成的"效果家族"划分；类别名完全来自固件，仓库里没有内嵌名单。
+- **没验证（如实）**：我这里没有固件解包数据，**不知道实际有哪些 ColorSet、名字叫什么**（可能出现 "Gate" 之类的名字而不是 wah / drive；若多个集合重叠，取最小的可能不是所有者想要的分组）。
+  `RigManagerView.cpp` 用 iPlug2 头文件 `-fsyntax-only` 只剩环境相关的 2 个报错（`FONT_DESCRIPTOR_TYPE`，平台宏），没有来自这次改动的错误；`FirmwareUi.cpp` 语法通过。没有完整构建、没看过实际菜单。
+  如果分组不对，把菜单截图发来，再改成固定的分类表（按固件的 `ClassicTypes` 类型 id 范围或名字）。
+
+## 2026-12-18 Rig Manager 右键选效果：改成子菜单（所有者要求：先显示类别，鼠标移上去再显示该类的效果）
+
+- `RigManagerView::chooseEffect`：**取代上一节"平铺、不用子菜单"的说法**。顶层菜单只列类别（`typeFamily`，同上一节），每个类别是一个 `IPopupMenu` 子菜单（`AddItem(名字, 子菜单)`，由父项持有），里面是该类的效果，当前效果打勾。子菜单和根菜单用同一个回调（`GetChosenItem()` 的 tag = 效果类型 id → `SetType`）。
+- **没验证**：没有编译（本机没有 iPlug2 源码，这次连 `-fsyntax-only` 都没跑）；子菜单被选中时回调收到的是哪个菜单对象、`Clear()` 是否释放子菜单，都是按我对 iPlug2 的记忆写的，没对照固定版本的头文件；没在 macOS / Windows 宿主里点过。如果选了没反应，先查这两点。类别名是否符合 wah / drive / delay… 仍取决于固件的 ColorSet 名（未见过）。
+
+## 2026-12-18 Rig Manager：效果链每格加电源键（所有者要求：能在 Rig Manager 里开关 stomp）
+
+- `RigManagerView::drawChain`：Stomp A–D / X / Mod / Delay / Reverb（非空槽，不含 Amp）每格右上角一个小圆点（亮绿 = 开，暗 = 关），点它 = 若该模块没打开先 `HandleButton(槽)`，再 `HandleButton(OnOff)`（和面板 ON/OFF 键同一条路径，灯 / LCD 弹出 / 改动标记都跟着）。命中类型 13，排在整格点击（7）之前。模块页里原来的 On / Off 按钮保留。
+- **没验证**：没编译、没看画面（圆点位置 / 大小是估的）、没点过；Amp 没做（STACK mute 的开关逻辑没接）。
+
+## 2026-12-18 Rig Manager 模块页改成真 Rig Manager 编辑器的样子（所有者发了截图）
+
+- `RigManagerView::drawChain` 下半部分：左上列表图标 + 绿色效果名，右上电源图标（环 + 竖线，开 = 白，关 = 灰；点它 = On/Off，命中类型 10），每排旋钮后面一条深色底轨，旋钮上方标签、下方绿色数值；开关（Tempo Sync / Position 之类）改成同一网格里的发光按钮（标签在上，On/Off 在下），不再放在头部。旋钮和开关合在一起分两排。
+- 没做：Morph 条、锁图标、更多菜单、右侧滚动条、Kemper 标志、旋钮上的 Morph 点。
+- **没验证**：没编译、没看画面（尺寸 / 位置按截图估的），没点过。
+
+## 2026-12-18 Rig Manager 模块页补全（Morph 条 / 锁 / 更多菜单 / 滚动条 / Morph 点）+ Tempo Sync 切换 Time ↔ 音符（所有者要求，除 Kemper 标志外全做）
+
+- `RigManagerView::drawChain` 模块页：头部中间 Morph 条（红 = rig 的声音，蓝 = Morph 声音，拖动 = `RackEngine::SetMorphPosition`，新增的公开方法，先停掉渐变再 `setMorph`）；右边电源图标（原有）、锁（`ToggleLock`，开 = 绿）、"更多"圆点菜单（Copy / Paste / Undo / Redo，走 `HandleButton`）；每排固定 10 个，超过两排时右侧出现滚动条（滚轮在链条区域、点滚动条上 / 下半部 = 翻一排；`m_modScroll`，换模块归零）；rig 有 Morph 目标的旋钮在弧外画红点（rig 值）、蓝点（Morph 值）和蓝弧。`PanelModel::ModuleControl` 增加 `nrpn`，新增 `PanelModel::Norm01`（`Knob01` 改用它，结果不变）。没做：Kemper 标志（所有者明确不要）、Morph 条上的踏板图标、滚动条拖动。
+- **Tempo Sync**：`PanelModel::ItemVisible` 里，参数名含 `Notation` / `AsNote` 的旋钮 = 同步开时显示，含 `AsTime` 的 = 同步关时显示；同步开关取该页里参数名或标签含 Tempo / Sync 的 togglebutton（其值，`Value`）。这样 Delay 页打开 Tempo Sync 后 Time（ms）换成 Note Value，Slicer / Autopanner 的 Rate 也一样（取代 FirmwareUi 里"Rate 总显示音符那个"的限制说明）。**这个规则是猜的**：本机没有固件资源，没见过 Delay 页的实际可见条件和参数名，只是按 Slicer 的 `ModulationRateTremoloAsNotation / AsTime` 命名外推；如果 Delay 的参数名不含这些字样，效果不会变，需要用 `FirmwareUi` harness 看实际参数名。
+- **没验证**：`PanelModel.cpp` / `RackEngine.cpp` `-fsyntax-only` 通过；`RigManagerView.cpp` 本机没有 iPlug2，**没编译**；没看画面、没点过、没跑 `rack_e2e`。
+
+## 2026-12-18 Tempo Sync 的音符值旋钮按档位转（所有者：转动换音符，不是按键）
+
+- `PanelModel::SemitoneFormat`（半音参数的"按档位转"逻辑）现在也适用于：有值列表且范围 < 128 的参数，以及参数路径含 `Notation` / `AsNote` 的参数（Tempo Sync 开时 Delay 的 Note Value、Slicer 的 Rate）。这些旋钮按 `(max-min)` 档，小幅转动累加到一档才走一步，夹在 `[min,max]`，显示用固件值列表（`formatValue`）。函数名没改（仍叫 SemitoneFormat，会被误解）。
+- **没验证**：没有固件资源，不知道 Delay 的 Note Value 参数的真实路径 / 范围 / 值列表，条件是按名字猜的；若它的路径不含这些字样、也没有值列表，仍会按 0..16383 连续转。`-fsyntax-only` 通过；没跑 `rack_e2e`、没点过。影响面：**所有**带值列表且范围 < 128 的旋钮（包括以前连续转的）现在改成按档转，这是有意的但没逐个核对。
+
+## 2026-12-18 右键选效果：不在任何 ColorSet 里的效果按名字归类（所有者：Other 里的东西也要分类）
+
+- `FirmwareUi::typeFamily`：没有 `*ColorSet` 时，改按效果名里的关键词归类：Wah / Reverb / Delay / Pitch / Dynamics / EQ / Filter / Modulation / Distortion（顺序即优先级，先匹配先用）；还匹配不上才返回空（菜单里叫 Other）。短词（ds、eq、comp）整词匹配。
+- **没验证**：本机没有固件资源，不知道 Other 里到底是哪些效果；关键词是按 Kemper 效果名的记忆写的（Wah、Green Scream、Plus DS、Rhythm Delay、Hall Reverb……），可能有错分（例如 "Space" 归 Modulation，"Looper" 归 Delay 是猜的）。仅 `-fsyntax-only`。要精确就把 Other 里的效果名列表发来，改成固定表。
+
+## 2026-12-18 Rig Manager：效果分类改成固定表 / Option + 软旋钮 = 编辑 Morph 值（所有者要求）
+
+- **分类**（取代上面"按名字关键词归类"的猜测）：`FirmwareUi::typeFamily` 先查一张固定表（所有者从 iPad Rig Manager 抄来的列表：Wah / Distortion / Booster / Shaper / Equalizer / Compressor / Noise Gate / Chorus / Phaser / Flanger / Pitch Shifter / Delay / Pitch Delay / Reverb / Loop），
+  按效果名（小写、去括号）整串匹配；表里没有的才回退到原来的 ColorSet / 关键词。名字取自固件 `typeName`，若固件里的拼写和列表不同（例如 "Noise Gate 2:1"）就匹配不上、落到回退。
+- **Option + 软旋钮 = Morph**：Rig Manager 模块页里，按住 Option（`mod.A`）拖动或滚动旋钮改的是该参数的 Morph 值（`RackEngine::EditMorphTarget`：写进 `m_morphTarget`，没有就新建，随后 `setMorph` 按当前 Morph 位置重发）。
+  **不会被 STORE 写进文件**（`WriteKipr` 保留 rig 的 morph 半边原样），所以只是当前会话里的编辑；不算 rig 修改、不进 UNDO。离散参数按档走。
+- 检查：`FirmwareUi.cpp` / `RackEngine.cpp` / `PanelModel.cpp` `-fsyntax-only` 通过；`RigManagerView.cpp` 没有 iPlug2，未编译。没有跑 `rack_e2e`、没看画面、没在宿主里试。
+
+## 2026-12-18 Delay / Slicer：去掉 Tempo Sync 按钮，Time 旋钮转过头切到音符值（所有者要求，录屏：TwoTap Delay 的 Delay 1 Time / Delay 2 Ratio ↔ Note Value 1 / 2）
+
+- `PanelModel::SyncToggle(view)`：页面里有 time / note 双胞胎旋钮（参数名含 Notation / AsNote / AsTime）时，返回那个名字含 tempo / sync 的开关项。`CollectPage` 不再列出它（rack LCD 和 Rig Manager 都一样），`ItemVisible` 仍按它的值选显示哪一个旋钮（取代上面 2026-12-18 的"按键切换"）。
+- `TurnSoftKnob`：时间旋钮在最小值再往下转 → 开关置 1（音符值）；音符旋钮在最大值再往上转 → 置 0（回到 ms）。写的是同一个参数，算 rig 修改、可 UNDO。Slicer / Autopanner 的 To Tempo 开关同样被隐藏（它们的 Rate 也是这种双胞胎）。
+- 检查：`PanelModel.cpp` `-fsyntax-only` 通过；录屏（所有者）确认了页面里的参数 / 显示规则，但**没有固件资源，没跑 harness、没编译整个插件、没点过**。不确定：时间旋钮的参数名含 `AsTime`（若没有，边界切换不会触发）；Note Value 2 / Ratio 两个旋钮都会触发切换；转到边界需要再转一下才切。
+
+## 2026-12-19 Amp / Cabinet 分开换（Rig Manager 的 Amplifier / Cabinet 页左上的列表图标，像 iPad 版）
+
+- **哪个 blob 是 amp、哪个是 cab**（用所有者的 364 个 rig 分组得出）：`0x11` + `0x21` 跟着 amp（同一个 amp 的 rig 共用，如 "Fan BM SF" 全系、"Mars Plex #1..3"）；`0x31` + `0x41` 跟着 cabinet（"TH - Mars ..."、"MeBo" 一组共用）。证据是哈希分组，没有在真机 / 固件里对过声音。
+- `RackEngine::ProfileChoices(cab)`：浏览文件夹里各 rig 的 amp / cab 名（`RigInfo::ampTag` / `cabTag`，取 `Stack/Amp/NameTag` / `Stack/Cabinet/NameTag`），每个名字一项（取第一个有它的 rig 的路径），按名字排序。`SwapProfile(path, cab)`：在已加载 rig 上用 `WriteKipr` 只替换那一半的 blob + `Stack/Amp/` 或 `Stack/Cabinet/` 开头的字符串（面板改动、字符串改动保留），再 `PreviewRig` 播放（不是文件 rig：STORE 只有 Store New Rig）。参数（Gain、Cab Shift 等）不换，仍是当前 rig 的。
+- `RigManagerView`：Amplifier / Cabinet 页左上的列表图标（hit 18）弹出菜单（平铺，没分类），选中即换。
+- 检查：`RackEngine.cpp` `-fsyntax-only` 通过；harness（`Kipr.cpp`）在两个真实 rig 上换 cab 的 blob：解析回来 0x31/0x41 = 源 rig、0x11/0x21 与参数不变、文件大小不变。**没有**：`RigManagerView.cpp` 编译（无 iPlug2）、跑真实引擎听声音（无固件）、`rack_e2e`、点击菜单。未知：cab 的其它部分（如 IR 以外的参数）是否也随 profile 走；菜单项在几百个 rig 时很长（没分页）；每次换都走 Preview，会丢掉 "Store Rig"（覆盖原文件）。
+
+## 2026-12-19 CI：Windows 构建暂时关闭（所有者要求）
+
+- `.github/workflows/build.yml` 的 `windows` 任务加了 `if: false`（要恢复就删这一行）。副作用：`release` 任务 `needs` 它，所以现在推 tag 不会发布 Release（被跳过）；要发布前先恢复 Windows 或改 `needs`。检查：YAML 能解析；没有跑 Actions。

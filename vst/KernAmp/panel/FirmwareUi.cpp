@@ -5,6 +5,7 @@
 #include "Cbor.h"
 #include "MiniXml.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -872,6 +873,70 @@ std::string FirmwareUi::typeAbbrev(int typeId) const {
 bool FirmwareUi::typeInSet(int typeId, const std::string& set) const {
   auto it = m_typeSets.find(set);
   return it != m_typeSets.end() && it->second.count(typeId);
+}
+// Effect category for menus: the most specific (smallest) "<Family>ColorSet" in Stomps.xml that lists the type,
+// with the suffix removed and CamelCase split ("DelayColorSet" -> "Delay"). Which sets exist comes from the firmware.
+std::string FirmwareUi::typeFamily(int typeId) const {
+  {   // the categories of the Rig Manager's effect list (owner's list from the iPad app, 2026-12-18); names in "( )" are hidden legacy types
+    static const char* const kCats[][2] = {
+      {"Wah", "wah wah|wah low pass|wah high pass|wah vowel filter|wah phaser|wah flanger|wah rate reducer|wah ring modulator|wah freq shifter|wah formant shift"},
+      {"Distortion", "kemper drive|green scream|plus ds|one ds|muffin|mouse|full oc|kemper fuzz|metal ds"},
+      {"Booster", "treble booster|lead booster|pure booster|wah pedal booster"},
+      {"Shaper", "bit shaper|octa shaper|soft shaper|hard shaper|wave shaper"},
+      {"Equalizer", "graphic equalizer|studio equalizer|metal equalizer|acoustic simulator|stereo widener|phase widener|delay widener|double tracker"},
+      {"Compressor", "compressor|auto swell"},
+      {"Noise Gate", "noise gate 2:1|noise gate 4:1"},
+      {"Chorus", "vintage chorus|hyper chorus|air chorus|micro pitch|vibrato|rotary speaker|tremolo"},
+      {"Phaser", "phaser|phaser vibe|phaser oneway"},
+      {"Flanger", "flanger|flanger oneway"},
+      {"Pitch Shifter", "transpose|pedal pitch|pedal vinyl stop|chromatic pitch|harmonic pitch|analog octaver"},
+      {"Delay", "single delay|dual delay|two tap delay|serial twotap delay|rhythm delay|quad delay|legacy delay"},
+      {"Pitch Delay", "crystal delay|loop pitch delay|freq shifter delay|dual chromatic|dual harmonic|dual crystal|dual loop pitch|melody chromatic|melody harmonic|quad chromatic|quad harmonic"},
+      {"Reverb", "spring reverb|natural reverb|easy reverb|echo reverb|cirrus reverb|formant reverb|ionosphere reverb|space|legacy reverb"},
+      {"Loop", "loop mono|loop stereo|loop distortion"},
+    };
+    std::string nm;
+    for (char c : typeName(typeId)) if (c != '(' && c != ')') nm += (char)std::tolower((unsigned char)c);
+    if (!nm.empty())
+      for (const auto& c : kCats) {
+        const std::string list = std::string("|") + c[1] + "|";
+        if (list.find("|" + nm + "|") != std::string::npos) return c[0];
+      }
+  }
+  const std::string* best = nullptr;
+  size_t bestN = 0;
+  for (const auto& kv : m_typeSets) {
+    const std::string& n = kv.first;
+    if (n.size() <= 8 || n.compare(n.size() - 8, 8, "ColorSet") != 0 || !kv.second.count(typeId)) continue;
+    if (!best || kv.second.size() < bestN) { best = &n; bestN = kv.second.size(); }
+  }
+  if (!best) {   // in no colour set: by the effect's name (owner, 2026-12-18: "Other" held effects that belong in a category)
+    std::string nm;
+    for (char c : typeName(typeId)) nm += (char)std::tolower((unsigned char)c);
+    std::vector<std::string> w;   // words, to match short keywords exactly ("ds", "eq")
+    { std::string cur; for (char c : nm + " ") { if (std::isalnum((unsigned char)c)) cur += c; else if (!cur.empty()) { w.push_back(cur); cur.clear(); } } }
+    auto word = [&](const char* k) { for (const auto& x : w) if (x == k) return true; return false; };
+    auto has = [&](const char* k) { return nm.find(k) != std::string::npos; };
+    if (has("wah")) return "Wah";
+    if (has("reverb") || has("hall") || has("plate") || has("spring") || has("room") || has("ionosphere") || has("shimmer")) return "Reverb";
+    if (has("delay") || has("echo") || has("freeze") || has("tape") || has("looper")) return "Delay";
+    if (has("pitch") || has("transpose") || has("harmon") || has("detune") || has("octav")) return "Pitch";
+    if (has("compress") || has("gate") || has("limiter") || has("sustain") || word("comp")) return "Dynamics";
+    if (word("eq") || has("equalizer") || has("graphic") || has("filter")) return "EQ / Filter";
+    if (has("chorus") || has("phaser") || has("flanger") || has("vibrato") || has("tremolo") || has("rotary") || has("widener") ||
+        has("slicer") || has("panner") || has("tracker") || has("vibe") || has("ring") || has("formant") || has("shifter") || has("space") || has("modul"))
+      return "Modulation";
+    if (word("ds") || has("drive") || has("distort") || has("fuzz") || has("boost") || has("muffin") || has("scream") || has("overdrive") || has("metal") || has("screamer"))
+      return "Distortion";
+    return std::string();
+  }
+  std::string out;
+  for (size_t i = 0; i + 8 < best->size(); ++i) {
+    const char c = (*best)[i];
+    if (i && c >= 'A' && c <= 'Z') out += ' ';
+    out += c;
+  }
+  return out;
 }
 // The colour tables (ColorSetLedType / ColorSetDisplayType / ColorSetSTKLedType, indexed by type id) have
 // 183 entries in 14.2.x: types 0..182. Effects added later have larger ids -- Ionosphere Reverb 183, Spring

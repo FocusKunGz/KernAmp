@@ -130,7 +130,7 @@ class RackEngine {
   void SelectRig(const std::string& path, bool debounce = false);   // load this rig (rig manager); applied by Idle
 
   struct RigInfo {   // what the browser sorts and filters by, read from each rig file once
-    std::string name, author, date, amp;
+    std::string name, author, date, amp, ampTag, cabTag;   // amp = "ampTag/cabTag" (the sort key)
     int gain = -1, category = 0;   // Stack/Amp/Gain, Patch/Category1 (1 guitar, 2 bass, 3 acoustic)
     bool favourite = false;
   };
@@ -197,6 +197,11 @@ class RackEngine {
   // UI: play `kipr` (a rig file's bytes) without storing it; the rig changes on the next Idle (live, like any rig
   // change). Returns the rig path it will have ("preview:<n>"), empty if `kipr` is not a rig.
   std::string PreviewRig(const std::vector<uint8_t>& kipr);
+  // Amp / cabinet profiles of the rigs in the browse folder, one per distinct name (path of the first rig that has it), by name.
+  // SwapProfile(path, cab): the loaded rig with only that rig's amp (blobs 0x11/0x21 + the Stack/Amp strings) or cabinet (0x31/0x41 +
+  // Stack/Cabinet strings) replaced; plays as an unsaved rig (like PreviewRig), so STORE offers Store New Rig. 2026-12-19.
+  std::vector<std::pair<std::string, std::string>> ProfileChoices(bool cab) const;   // (name, rig path)
+  bool SwapProfile(const std::string& srcPath, bool cab);
   const PerformanceLibrary& Performances();
   // PERFORM mode: a MIDI Program Change picks a slot. Every slot has a fixed address: bank 1..5 (Bank Select LSB, CC 32)
   // and program 0..127, counting the slots in order (performance 1 slot 1 = bank 1 / program 0 ... performance 125
@@ -266,7 +271,9 @@ class RackEngine {
   int EffectButtonPage() const { return m_fxPage; }
   struct FxLed { bool on = false; uint32_t rgb = 0; };
   FxLed EffectButtonLed(int index) const;
-  int MorphPosition() const { return m_morphPos; }   // 0 = the rig's sound, 16383 = its morph sound
+  int MorphPosition() const { return m_morphPos; }
+  void EditMorphTarget(int nrpn, double delta01);   // UI: Option + soft knob in the Rig Manager: moves the parameter's Morph value
+  void SetMorphPosition(int p) { m_morphRamp.on = false; setMorph(p); }   // UI: the Rig Manager's morph bar   // 0 = the rig's sound, 16383 = its morph sound
   const std::map<int, int>& MorphTargets() const { return m_morphTarget; }
   // Pedal links (SYSTEM page; the firmware's System/MIDI/VolumePedal_to_Wah, PitchPedal_to_Wah, Morph_to_Wah,
   // Morph_to_Pitch). As a 4-digit string for the config ("0011" = the firmware's defaults); "" = defaults.
@@ -482,6 +489,7 @@ class RackEngine {
   // Morph (CC 11 pedal, CC 80 button): done by the ARM, not the DSP -- Access::LogicEngine::Parameter::GetMorphedValueRaw
   // (0xA00CA1F8): value = base + (((morph - base) * position + 0x2000) >> 14), position 0..16383; the result goes to the
   // DSP like any write. The rig's morph targets (func 8 blocks, KiprRig::morph) where they differ from the parameter.
+  double m_morphAcc = 0;               // fractional steps of EditMorphTarget
   std::map<int, int> m_morphTarget;   // nrpn -> morph value
   int m_morphPos = 0;
   struct MorphRamp { bool on = false; int from = 0, to = 0; double seconds = 0; std::chrono::steady_clock::time_point start; } m_morphRamp;

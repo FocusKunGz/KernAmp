@@ -42,6 +42,7 @@ struct LcdState {
   std::array<bool, 4> softButtonOn{};
   std::array<uint8_t, 4> softIcon{};     // tab icon: 0 none, 1 filter (eye), 2 sort
   std::array<std::string, 9> chainTag;   // home: A B C D | stack | X MOD DLY REV
+  std::array<std::string, 9> chainName;  // the effect type's full name ("" = empty slot; the amp: its tag) -- Rig Manager's chain strip
   std::array<bool, 9> chainOn{};
   std::array<bool, 9> chainEmpty{};      // no effect in that slot
   std::array<bool, 9> chainLocked{};     // module locked (kept across rig changes)
@@ -134,6 +135,14 @@ class PanelModel {
   // TYPE knob: the open stomp slot's effect type, one step through `types` (the firmware's type list,
   // in order); an empty slot gets switched on with its first effect. False if no stomp slot is open.
   bool StepType(int dir, const std::vector<std::pair<int, std::string>>& types);
+  int StompTypeNrpn() const;                // NRPN of the open stomp slot's Type, -1 if none
+  bool SetType(int type);                   // the open stomp slot gets this effect type (defaults as StepType)
+  int Page() const { return m_page; }
+  void SetPage(int p) { m_page = std::max(0, p); Rebuild(); }
+  // Every knob and switch of the open module, whatever the LCD page (the Rig Manager shows them all at once). Knob i / switch i
+  // is soft knob / key i % 4 of page i / 4, so SetPage(i / 4) + the soft-knob calls act on it.
+  struct ModuleControl { std::string label, value; double v01 = 0; bool on = false; int nrpn = -1; };
+  void ModuleControls(std::vector<ModuleControl>& knobs, std::vector<ModuleControl>& switches) const;
   Module OpenModule() const { return m_open; }
 
   // A module's parameters (its ProfMIDI unit: a stomp slot, amp, EQ, cabinet, input), as NRPNs in
@@ -210,6 +219,8 @@ class PanelModel {
   bool CanToggleOnOff() const { return OnOffNrpn() >= 0; }   // the open module has an on/off switch
   bool OpenModuleOn() const { const int n = OnOffNrpn(); return n >= 0 && Value(n, 0) != 0; }
   double SoftKnobValue01(int i) const;
+  double Norm01(int nrpn, int value) const;   // a value of that parameter as a knob position 0..1
+  double Knob01(int nrpn) const;
 
   // (nrpn, 14-bit value) writes the DSP should receive, in order; clears the queue.
   std::vector<std::pair<int, int>> TakePendingWrites();
@@ -239,6 +250,7 @@ class PanelModel {
   std::string ViewIdFor(Module m) const;
   std::string SlotPath(const std::string& viewParam, int slot) const;
   bool ItemVisible(const ViewItem& it, int slot) const;
+  const ViewItem* SyncToggle(const View* v) const;
   void CollectPage(std::vector<const ViewItem*>& knobs, std::vector<const ViewItem*>& buttons, int& pages) const;
 
   const FirmwareUi* m_fw = nullptr;

@@ -88,7 +88,11 @@ double nowSec() {
 const ParamFormat* PanelModel::SemitoneFormat(int nrpn) const {
   if (!m_fw || nrpn < 0) return nullptr;
   const ParamFormat* f = m_fw->paramFormat(m_fw->pathFor(nrpn));
-  if (f && f->max > f->min && f->max - f->min < 16383 && f->display.compare(0, 6, "Scale:") == 0) return f;
+  if (!f || f->max <= f->min || f->max - f->min >= 16383) return nullptr;
+  if (f->display.compare(0, 6, "Scale:") == 0) return f;
+  // also stepped: value-list parameters and the note-value twins of a time knob (Tempo Sync on): the knob turns one note value at a time
+  const std::string p = m_fw->pathFor(nrpn);
+  if ((!f->list.empty() && f->max - f->min < 128) || p.find("Notation") != std::string::npos || p.find("AsNote") != std::string::npos) return f;
   return nullptr;
 }
 
@@ -259,6 +263,22 @@ std::string PanelModel::SlotPath(const std::string& p, int slot) const {
   return stompPath(slot, p.c_str() + from.size());
 }
 
+// The tempo-sync switch of a page that has time / note-value twin knobs, else null.
+const ViewItem* PanelModel::SyncToggle(const View* v) const {
+  if (!v) return nullptr;
+  bool twin = false;
+  for (const auto& o : v->items)
+    if (o.kind == "knob" && (o.param.find("Notation") != std::string::npos || o.param.find("AsNote") != std::string::npos || o.param.find("AsTime") != std::string::npos)) twin = true;
+  if (!twin) return nullptr;
+  for (const auto& o : v->items) {
+    if (o.kind != "togglebutton") continue;
+    std::string l;
+    for (char c : o.param + " " + o.text) l += (char)std::tolower((unsigned char)c);
+    if (l.find("tempo") != std::string::npos || l.find("sync") != std::string::npos) return &o;
+  }
+  return nullptr;
+}
+
 bool PanelModel::ItemVisible(const ViewItem& it, int slot) const {
   std::string e = it.visible;
   if (e.empty()) return true;
@@ -271,6 +291,18 @@ bool PanelModel::ItemVisible(const ViewItem& it, int slot) const {
     const std::string name = e.substr(slash == std::string::npos ? 0 : slash + 1, e.size() - sfx.size() - (slash == std::string::npos ? 0 : slash + 1));
     const int r = m_fw->selectedMatches(name, TypeOf(m_open));
     if (r >= 0) return neg ? r == 0 : r == 1;
+  }
+  // A time / note-value twin pair (delay Time vs Note Value, slicer Rate): which one shows follows the page's own tempo-sync switch
+  // (2026-12-18: Tempo Sync on = note values; the switch itself is hidden, the knob turns across, see TurnSoftKnob).
+  {
+    const bool notation = it.param.find("Notation") != std::string::npos || it.param.find("AsNote") != std::string::npos;
+    const bool timeTwin = it.param.find("AsTime") != std::string::npos;
+    if (slot > 0 && (notation || timeTwin)) {
+      if (const ViewItem* o = SyncToggle(m_fw->view(ViewIdFor(m_open)))) {
+        const int n = m_fw->nrpnFor(SlotPath(o->param, slot));
+        if (n >= 0) return notation ? Value(n, 0) != 0 : Value(n, 0) == 0;
+      }
+    }
   }
   // Other conditions are not evaluated yet. Of a "X" / "!X" pair show the "X" branch, so mutually
   // exclusive alternatives (e.g. a time knob vs. its note-value twin) do not both appear.
@@ -285,7 +317,9 @@ void PanelModel::CollectPage(std::vector<const ViewItem*>& knobs, std::vector<co
   if (!v) return;
   const int slot = StompSlot(m_open);
   const int eqBlock = v->items.empty() ? -1 : v->items.front().block;   // tone-stack block of the amp page
+  const ViewItem* sync = slot > 0 ? SyncToggle(v) : nullptr;   // hidden: the twin knob turns across instead
   for (const auto& it : v->items) {
+    if (&it == sync) continue;
     if (m_open == Module::Eq && (eqBlock < 0 || it.block != eqBlock)) continue;
     if (m_open == Module::Amp && eqBlock >= 0 && it.block == eqBlock) continue;
     if (!ItemVisible(it, slot)) continue;
@@ -296,11 +330,57 @@ void PanelModel::CollectPage(std::vector<const ViewItem*>& knobs, std::vector<co
 
 double PanelModel::SoftKnobValue01(int i) const {
   if (m_custom.open) return i >= 0 && i < 4 ? m_custom.knob01[(size_t)i] : 0.0;
-  const int n = SoftKnobNrpn(i);
+  return Knob01(SoftKnobNrpn(i));
+}
+
+void PanelModel::ModuleControls(std::vector<ModuleControl>& knobs, std::vector<ModuleControl>& switches) const {
+  knobs.clear();
+  switches.clear();
+  if (!m_fw || m_open == Module::Count) return;
+  std::vector<const ViewItem*> k, b;
+  int pages = 1;
+  CollectPage(k, b, pages);
+  const int slot = StompSlot(m_open);
+  for (const ViewItem* it : k) {
+    const std::string path = SlotPath(it->param, slot);
+    const int n = m_fw->nrpnFor(path);
+    if (n < 0) continue;
+    bool exact = true;
+    ModuleControl c;
+    c.label = it->text.empty() ? path.substr(path.rfind('/') + 1) : it->text;
+    c.value = m_fw->formatValue(path, ShownValue(n), &exact);
+    if (!exact) c.value = "~" + c.value;
+    c.v01 = Knob01(n);
+    c.nrpn = n;
+    knobs.push_back(c);
+  }
+  for (const ViewItem* it : b) {
+    const std::string path = SlotPath(it->param, slot);
+    const int n = m_fw->nrpnFor(path);
+    if (n < 0) continue;
+    ModuleControl c;
+    c.label = it->text;
+    c.on = ShownValue(n) != 0;
+    if (it->kind == "modeselection") {
+      bool exact = true;
+      const std::string v = m_fw->formatValue(path, ShownValue(n), &exact);
+      if (exact) { c.label = v; c.on = false; }
+    }
+    switches.push_back(c);
+  }
+}
+
+double PanelModel::Norm01(int n, int v) const {
   if (n < 0) return 0.0;
   if (const ParamFormat* semi = SemitoneFormat(n))
-    return std::max(0.0, std::min(1.0, double(ShownValue(n, semi->center) - semi->min) / (semi->max - semi->min)));
-  return ShownValue(n) / 16383.0;
+    return std::max(0.0, std::min(1.0, double(v - semi->min) / (semi->max - semi->min)));
+  return v / 16383.0;
+}
+
+double PanelModel::Knob01(int n) const {
+  if (n < 0) return 0.0;
+  const ParamFormat* semi = SemitoneFormat(n);
+  return Norm01(n, semi ? ShownValue(n, semi->center) : ShownValue(n));
 }
 
 void PanelModel::PressModule(Module m) {
@@ -351,7 +431,20 @@ bool PanelModel::StepType(int dir, const std::vector<std::pair<int, std::string>
   while (i < types.size() && types[i].first != cur) ++i;
   const long n = (long)types.size();
   const long next = i == types.size() ? (dir > 0 ? 0 : n - 1) : (((long)i + dir) % n + n) % n;
-  const int t = types[(size_t)next].first;
+  return SetType(types[(size_t)next].first);
+}
+
+int PanelModel::StompTypeNrpn() const {
+  const int slot = StompSlot(m_open);
+  return m_fw && slot ? m_fw->nrpnFor(stompPath(slot, "Type")) : -1;
+}
+
+bool PanelModel::SetType(int t) {
+  const int slot = StompSlot(m_open);
+  if (!m_fw || !slot) return false;
+  const int nType = m_fw->nrpnFor(stompPath(slot, "Type"));
+  if (nType < 0) return false;
+  const int cur = Value(nType, 0);
   m_group = m_groupNext++;
   SetValue(nType, t);
   // the new effect starts from its default settings (the firmware's declared defaults)
@@ -406,6 +499,22 @@ void PanelModel::PressSoftButton(int i) {
 void PanelModel::TurnSoftKnob(int i, double delta) {
   const int n = SoftKnobNrpn(i);
   if (n < 0) return;
+  // Tempo-sync twin knobs: turning the time knob down past its minimum switches to note values, turning the note knob up past its
+  // maximum switches back to time (owner, 2026-12-18: no sync button).
+  if (const int slot = StompSlot(m_open); slot > 0) {
+    if (const ViewItem* sw = SyncToggle(m_fw ? m_fw->view(ViewIdFor(m_open)) : nullptr)) {
+      const std::string path = m_fw->pathFor(n);
+      const bool note = path.find("Notation") != std::string::npos || path.find("AsNote") != std::string::npos;
+      const bool time = path.find("AsTime") != std::string::npos;
+      const int sn = m_fw->nrpnFor(SlotPath(sw->param, slot));
+      const ParamFormat* pf = m_fw->paramFormat(path);
+      if (sn >= 0 && pf && (note || time)) {
+        const int cur = Value(n, pf->def >= 0 ? pf->def : pf->center);
+        if (time && delta < 0 && cur <= pf->min && Value(sn, 0) == 0) { SetValue(sn, 1); m_semitoneAcc[(size_t)i] = 0; return; }
+        if (note && delta > 0 && cur >= pf->max && Value(sn, 0) != 0) { SetValue(sn, 0); m_semitoneAcc[(size_t)i] = 0; return; }
+      }
+    }
+  }
   if (const ParamFormat* semi = SemitoneFormat(n)) {
     // one step per semitone (72 over a full sweep); small movements add up until they make one
     double& acc = m_semitoneAcc[(size_t)i];
@@ -475,8 +584,9 @@ void PanelModel::Rebuild() {
                            Module::X, Module::Mod, Module::Delay, Module::Reverb};
   for (int k = 0; k < 9; ++k) {
     L.chainLocked[(size_t)k] = m_locked[(size_t)order[k]];
-    if (order[k] == Module::Amp) { L.chainTag[(size_t)k] = str("Stack/Amp/NameTag"); L.chainOn[(size_t)k] = !stackMuted; continue; }
+    if (order[k] == Module::Amp) { L.chainTag[(size_t)k] = L.chainName[(size_t)k] = str("Stack/Amp/NameTag"); L.chainOn[(size_t)k] = !stackMuted; continue; }
     const int type = TypeOf(order[k]);
+    L.chainName[(size_t)k] = type ? m_fw->typeName(type) : std::string();
     L.chainTag[(size_t)k] = type ? m_fw->typeAbbrev(type) : m_fw->typeAbbrev(0);
     L.chainOn[(size_t)k] = s.moduleLed[(size_t)order[k]].on;
     L.chainEmpty[(size_t)k] = type == 0;

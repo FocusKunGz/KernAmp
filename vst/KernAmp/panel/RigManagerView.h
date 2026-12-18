@@ -14,6 +14,9 @@
 // Local Library, Import buttons), the table in the middle (Name, Date, Author, Gain bars, Favorite, Amp Name; sorted by a click on
 // a header), the details of the selected rig on the right, the loaded rig's effect chain along the bottom and a status line with
 // Duplicate (Store New Rig) and Save (Replace). Only what the plug-in knows is shown: no cabinet name, no Rig Exchange / packs.
+// The chain cells carry the effect's name (Green Scream ...); a click opens that module on the rack panel too and its four
+// soft knobs show under the chain as chicken-head knobs (drag up / down, wheel, double-click = the rig's value), with the
+// page arrows, the on/off switch and the soft-button switches of the page.
 //
 // Threading: UI thread only (it calls RackEngine's UI-side functions).
 #pragma once
@@ -36,12 +39,23 @@ class RigManagerView : public iplug::igraphics::IControl {
   void Open();    // refreshes the list and shows the view
   void Draw(iplug::igraphics::IGraphics& g) override;
   void OnMouseDown(float x, float y, const iplug::igraphics::IMouseMod& mod) override;
+  void OnMouseDrag(float x, float y, float dX, float dY, const iplug::igraphics::IMouseMod& mod) override;
+  void OnMouseUp(float x, float y, const iplug::igraphics::IMouseMod& mod) override;
   void OnMouseWheel(float x, float y, const iplug::igraphics::IMouseMod& mod, float d) override;
   bool OnKeyDown(float x, float y, const iplug::IKeyPress& key) override;
   void OnTextEntryCompletion(const char* str, int valIdx) override;
   bool IsDirty() override;   // also when the loaded rig changed
 
  private:
+  bool morphEdit(int idx, double d01);
+  void setMorphFrom(float x);
+  void chooseMore();
+  void onPage(int idx, const std::function<void(int)>& f);   // act on knob / switch idx of the open module (all of it is one page here)
+  void chooseEffect(RackButton slot);   // right-click menu: the effect in that slot
+  iplug::igraphics::IPopupMenu m_typeMenu;
+  iplug::igraphics::IPopupMenu m_profMenu;
+  std::vector<std::string> m_profPaths;
+  void chooseProfile(bool cab);
   void refresh();                 // rebuild m_rows from the engine (filter, sort, search)
   void load(int row);
   void ensureVisible(int row);
@@ -76,8 +90,18 @@ class RigManagerView : public iplug::igraphics::IControl {
   int m_scroll = 0, m_sel = -1;
   std::string m_drawnRig, m_drawnPending;
   int m_drawnStatus = -1;
-  struct Hit { iplug::igraphics::IRECT r; int kind, value; };   // kind 0 filter, 1 column header, 2 source (value = tab), 3 import folder, 4 import performance, 5 duplicate, 6 save
+  // kind 0 filter, 1 column header, 2 source (value = tab), 3 import folder, 4 import performance, 5 duplicate, 6 save,
+  // 7 chain cell (value = RackButton), 8 page left, 9 page right, 10 on/off, 11 soft button (value = 0..3), 12 soft knob (value = 0..3)
+  struct Hit { iplug::igraphics::IRECT r; int kind, value; };
   std::vector<Hit> m_hits;
+  int m_modScroll = 0;                        // first visible row of the open module's knobs
+  Module m_modScrollMod = Module::Count;
+  iplug::igraphics::IRECT m_morphBar;
+  bool m_dragMorph = false;
+  iplug::igraphics::IPopupMenu m_moreMenu;
+  int m_dragKnob = -1;                        // the soft knob being dragged (0..3)
+  std::chrono::steady_clock::time_point m_knobClickAt;   // a second press within 400 ms on a knob = back to the rig's value
+  int m_knobClick = -1;
   // rename: the last click on a list cell (a second one within 400 ms opens a text entry) and what the open entry edits
   std::chrono::steady_clock::time_point m_lastClickAt;
   int m_lastRow = -1, m_lastCol = -1;
