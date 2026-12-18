@@ -351,6 +351,8 @@ void RigManagerView::drawChain(IGraphics& g) {
   const IColor led(255, 84, 220, 150);
   const IColor red(255, 214, 72, 60), blue(255, 60, 140, 214);
   for (int k = 0; k < 3; ++k) g.FillRoundRect(led, IRECT(kr.L + 14, kr.T + 9 + 5.f * k, kr.L + 30, kr.T + 12 + 5.f * k), 1.f);
+  if (m_engine.Model().OpenModule() == Module::Amp || m_engine.Model().OpenModule() == Module::Cab)   // the list: pick another rig's amp / cabinet
+    m_hits.push_back({IRECT(kr.L + 8, kr.T + 2, kr.L + 36, kr.T + 28), 18, 0});
   g.DrawText(IText(14.f, led, "Roboto-Regular", EAlign::Near, EVAlign::Middle),
              clip(L.slotName.empty() ? L.title : L.slotName + ": " + L.title, 270, 14).c_str(), IRECT(kr.L + 40, kr.T + 4, kr.L + 320, kr.T + 26));
   {  // morph bar: rig sound (red) .. morph sound (blue); drag to move the position
@@ -642,6 +644,7 @@ void RigManagerView::OnMouseDown(float x, float y, const IMouseMod& mod) {
         case 14: m_dragMorph = true; setMorphFrom(x); break;
         case 15: m_engine.ToggleLock(); break;
         case 16: chooseMore(); return;
+        case 18: chooseProfile(m_engine.Model().OpenModule() == Module::Cab); return;
         case 17: { const IRECT& tr = h.r; m_modScroll += y < tr.MH() ? -1 : 1; break; }
         case 13:   // chain power button: open that module if needed, then toggle it
           if (m_engine.Model().OpenModule() != ModuleOfButton((RackButton)h.value)) m_engine.HandleButton((RackButton)h.value);
@@ -875,6 +878,28 @@ void RigManagerView::chooseEffect(RackButton slot) {
   float mx, my;
   GetUI()->GetMouseDownPoint(mx, my);
   GetUI()->CreatePopupMenu(*this, m_typeMenu, mx, my);
+}
+
+// The list icon of the Amplifier / Cabinet page (iPad Rig Manager): the amp or cabinet profiles of the rigs in the folder; the pick
+// replaces only that half of the loaded rig.
+void RigManagerView::chooseProfile(bool cab) {
+  const auto choices = m_engine.ProfileChoices(cab);
+  if (choices.empty()) return;
+  m_profMenu.Clear();
+  m_profPaths.clear();
+  for (const auto& c : choices) {
+    m_profMenu.AddItem(c.first.c_str(), (int)m_profPaths.size());
+    m_profPaths.push_back(c.second);
+  }
+  m_profMenu.SetFunction([this, cab](IPopupMenu* menu) {
+    const IPopupMenu::Item* it = menu->GetChosenItem();
+    if (!it || it->GetTag() < 0 || (size_t)it->GetTag() >= m_profPaths.size()) return;
+    m_engine.SwapProfile(m_profPaths[(size_t)it->GetTag()], cab);
+    SetDirty(false);
+  });
+  float mx, my;
+  GetUI()->GetMouseDownPoint(mx, my);
+  GetUI()->CreatePopupMenu(*this, m_profMenu, mx, my);
 }
 
 }  // namespace kernamp

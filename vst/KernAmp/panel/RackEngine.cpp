@@ -823,6 +823,8 @@ const RackEngine::RigInfo& RackEngine::rigInfo(const std::string& path) const {
       else if (p == "Stack/Amp/NameTag") info.amp = kv.second;
       else if (p == "Stack/Cabinet/NameTag") cab = kv.second;
     }
+    info.ampTag = info.amp;
+    info.cabTag = cab;
     info.amp += "/" + cab;   // the device sorts by amp, then cabinet ("Amp/C...")
     int v;
     if (nrpn("Stack/Amp/Gain") >= 0 && rig.value(nrpn("Stack/Amp/Gain"), v)) info.gain = v;
@@ -1054,6 +1056,41 @@ std::string RackEngine::PreviewRig(const std::vector<uint8_t>& kipr) {
   m_rigInfo.erase(m_settings.rigPath);
   SelectRig(path, false);
   return path;
+}
+
+std::vector<std::pair<std::string, std::string>> RackEngine::ProfileChoices(bool cab) const {
+  std::vector<std::pair<std::string, std::string>> out;
+  const std::string folder = browseFolder();
+  if (folder.empty()) return out;
+  std::set<std::string> seen;
+  for (const std::string& f : listRigFiles(folder)) {
+    const RigInfo& r = rigInfo(f);
+    const std::string& tag = cab ? r.cabTag : r.ampTag;
+    if (!tag.empty() && seen.insert(tag).second) out.emplace_back(tag, f);
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return lower(a.first) < lower(b.first); });
+  return out;
+}
+
+bool RackEngine::SwapProfile(const std::string& srcPath, bool cab) {
+  if (!m_haveRig || m_rigBytes.empty() || !m_fw.loaded()) return false;
+  std::vector<uint8_t> sb;
+  KiprRig src;
+  std::string err;
+  if (!readFile(srcPath, sb) || !LooksLikeKipr(sb) || !ParseKipr(sb, src, err)) return false;
+  // which blobs follow which half (rigs sharing a cabinet share 0x31 + 0x41, rigs sharing an amp share 0x11 + 0x21; 363 factory-style rigs)
+  const int b0 = cab ? 0x31 : 0x11, b1 = cab ? 0x41 : 0x21;
+  if (!src.blobs.count(b0) || !m_rig.blobs.count(b0)) return false;
+  std::map<int, std::vector<uint8_t>> blobs;
+  blobs[b0] = src.blobs[b0];
+  if (src.blobs.count(b1) && m_rig.blobs.count(b1)) blobs[b1] = src.blobs[b1];
+  const std::string pre = cab ? "Stack/Cabinet/" : "Stack/Amp/";
+  std::map<int, std::string> strs = m_stringEdits;
+  for (const auto& kv : src.strings)
+    if (m_fw.stringParam(kv.first).compare(0, pre.size(), pre) == 0) strs[kv.first] = kv.second;
+  std::vector<uint8_t> out;
+  if (!WriteKipr(m_rigBytes, m_panel.Edits(), strs, out, err, blobs)) { m_error = "swap: " + err; return false; }
+  return !PreviewRig(out).empty();
 }
 
 void RackEngine::SelectRig(const std::string& path, bool debounce) {

@@ -1321,3 +1321,10 @@ imported performance (`loadPerformance`), not just highlight its row.
 - `PanelModel::SyncToggle(view)`：页面里有 time / note 双胞胎旋钮（参数名含 Notation / AsNote / AsTime）时，返回那个名字含 tempo / sync 的开关项。`CollectPage` 不再列出它（rack LCD 和 Rig Manager 都一样），`ItemVisible` 仍按它的值选显示哪一个旋钮（取代上面 2026-12-18 的"按键切换"）。
 - `TurnSoftKnob`：时间旋钮在最小值再往下转 → 开关置 1（音符值）；音符旋钮在最大值再往上转 → 置 0（回到 ms）。写的是同一个参数，算 rig 修改、可 UNDO。Slicer / Autopanner 的 To Tempo 开关同样被隐藏（它们的 Rate 也是这种双胞胎）。
 - 检查：`PanelModel.cpp` `-fsyntax-only` 通过；录屏（所有者）确认了页面里的参数 / 显示规则，但**没有固件资源，没跑 harness、没编译整个插件、没点过**。不确定：时间旋钮的参数名含 `AsTime`（若没有，边界切换不会触发）；Note Value 2 / Ratio 两个旋钮都会触发切换；转到边界需要再转一下才切。
+
+## 2026-12-19 Amp / Cabinet 分开换（Rig Manager 的 Amplifier / Cabinet 页左上的列表图标，像 iPad 版）
+
+- **哪个 blob 是 amp、哪个是 cab**（用所有者的 364 个 rig 分组得出）：`0x11` + `0x21` 跟着 amp（同一个 amp 的 rig 共用，如 "Fan BM SF" 全系、"Mars Plex #1..3"）；`0x31` + `0x41` 跟着 cabinet（"TH - Mars ..."、"MeBo" 一组共用）。证据是哈希分组，没有在真机 / 固件里对过声音。
+- `RackEngine::ProfileChoices(cab)`：浏览文件夹里各 rig 的 amp / cab 名（`RigInfo::ampTag` / `cabTag`，取 `Stack/Amp/NameTag` / `Stack/Cabinet/NameTag`），每个名字一项（取第一个有它的 rig 的路径），按名字排序。`SwapProfile(path, cab)`：在已加载 rig 上用 `WriteKipr` 只替换那一半的 blob + `Stack/Amp/` 或 `Stack/Cabinet/` 开头的字符串（面板改动、字符串改动保留），再 `PreviewRig` 播放（不是文件 rig：STORE 只有 Store New Rig）。参数（Gain、Cab Shift 等）不换，仍是当前 rig 的。
+- `RigManagerView`：Amplifier / Cabinet 页左上的列表图标（hit 18）弹出菜单（平铺，没分类），选中即换。
+- 检查：`RackEngine.cpp` `-fsyntax-only` 通过；harness（`Kipr.cpp`）在两个真实 rig 上换 cab 的 blob：解析回来 0x31/0x41 = 源 rig、0x11/0x21 与参数不变、文件大小不变。**没有**：`RigManagerView.cpp` 编译（无 iPlug2）、跑真实引擎听声音（无固件）、`rack_e2e`、点击菜单。未知：cab 的其它部分（如 IR 以外的参数）是否也随 profile 走；菜单项在几百个 rig 时很长（没分页）；每次换都走 Preview，会丢掉 "Store Rig"（覆盖原文件）。

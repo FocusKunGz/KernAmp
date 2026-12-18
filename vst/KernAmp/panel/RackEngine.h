@@ -130,7 +130,7 @@ class RackEngine {
   void SelectRig(const std::string& path, bool debounce = false);   // load this rig (rig manager); applied by Idle
 
   struct RigInfo {   // what the browser sorts and filters by, read from each rig file once
-    std::string name, author, date, amp;
+    std::string name, author, date, amp, ampTag, cabTag;   // amp = "ampTag/cabTag" (the sort key)
     int gain = -1, category = 0;   // Stack/Amp/Gain, Patch/Category1 (1 guitar, 2 bass, 3 acoustic)
     bool favourite = false;
   };
@@ -197,6 +197,11 @@ class RackEngine {
   // UI: play `kipr` (a rig file's bytes) without storing it; the rig changes on the next Idle (live, like any rig
   // change). Returns the rig path it will have ("preview:<n>"), empty if `kipr` is not a rig.
   std::string PreviewRig(const std::vector<uint8_t>& kipr);
+  // Amp / cabinet profiles of the rigs in the browse folder, one per distinct name (path of the first rig that has it), by name.
+  // SwapProfile(path, cab): the loaded rig with only that rig's amp (blobs 0x11/0x21 + the Stack/Amp strings) or cabinet (0x31/0x41 +
+  // Stack/Cabinet strings) replaced; plays as an unsaved rig (like PreviewRig), so STORE offers Store New Rig. 2026-12-19.
+  std::vector<std::pair<std::string, std::string>> ProfileChoices(bool cab) const;   // (name, rig path)
+  bool SwapProfile(const std::string& srcPath, bool cab);
   const PerformanceLibrary& Performances();
   // PERFORM mode: a MIDI Program Change picks a slot. Every slot has a fixed address: bank 1..5 (Bank Select LSB, CC 32)
   // and program 0..127, counting the slots in order (performance 1 slot 1 = bank 1 / program 0 ... performance 125
